@@ -1,0 +1,10 @@
+{
+  "codex": {
+    "command": ["codex", "exec", "--skip-git-repo-check", "--sandbox", "read-only", "-"],
+    "focus": "Logic errors and edge cases"
+  },
+  "antigravity": {
+    "command": ["agy", "--mode", "plan", "--disable-slash-commands", "--print", "Review the patch and follow the output schema supplied on stdin."],
+    "focus": "Compatibility and missing regression tests"
+  }
+}
