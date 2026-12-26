@@ -2,6 +2,36 @@
 
 把同一份 Git 改动交给多个命令行工具并行审查。报告会保留每条意见的来源，也会标记未完成的审查。
 
+## 持久会话与协同开发 · v0.3.0
+
+在受信任的项目目录中运行以下命令。前两行只做离线测试和配置预览，第三行会新增或更新两端名为 agentmesh 的 MCP 配置。
+
+```sh
+python3 mesh_check.py
+python3 register_mesh.py
+python3 register_mesh.py --apply
+```
+
+重启 Codex 和 Antigravity 后生效。默认共享当前目录，可用 `--root /项目绝对路径` 指定其他项目。两端独立注册，如果一端失败，请分别检查。卸载命令为 `codex mcp remove agentmesh` 和 `agy mcp remove agentmesh`。
+
+**共享记录**只需要 Python 3.10+。用 mesh_post 发送消息、问题、决策或任务，用 mesh_read 的 after 参数从指定编号后读取，每页最多 100 条。需要主动读取，发消息不会自动唤醒对方。用 mesh_claim 批量预约文件，mesh_claims 查看占用，mesh_release 释放。每个角色建议只使用一个编辑器。
+
+**主动调度**还需要 Node 22+、已登录的两个 CLI，以及兼容的 agent-bridge-mcp 构建。默认读取 `~/.local/share/agent-bridge-mcp/dist` 下的 agy-mcp.js 和 codex-mcp.js。其他位置可在预览的命令末尾追加 `--bridge-dir /绝对路径/dist`。运行 `python3 mesh_check.py --live both` 会消耗模型额度，分别从两端发起两轮记忆测试。
+
+| 操作 | 工具 |
+|---|---|
+| 发起任务、追加消息 | mesh_start、mesh_send |
+| 查看回复、审批和事件 | mesh_status、mesh_events |
+| 中途纠偏、中断 | mesh_steer、mesh_interrupt |
+| 请求恢复已有线程、归档并释放文件 | mesh_resume、mesh_finish |
+| 拒绝待处理的权限请求 | mesh_decline |
+
+服务会在当前 MCP 进程内复用桥接连接，每个项目的每个角色最多同时控制一个对端线程。每次发言后先查询状态以记录回复。线程恢复依赖底层服务保留记录。Antigravity 纠偏会取消当前轮再发送。默认每个服务进程最多调度 12 次，工作线程连续 180 秒未被读取会触发看门狗，禁止嵌套派发。
+
+默认使用 Codex 只读或 Antigravity 规划模式。用 `python3 register_mesh.py --apply --edit` 注册后，给 mesh_start 指定 paths 才会启用工作区写入或接受编辑。预约只协调分工，无法从操作系统层面阻止越界修改。待审批的操作不会自动放行，需批准时请使用原客户端的审批流程。
+
+请在每个项目中将 `.agentmesh/` 加入忽略列表。消息、任务回复、预约和线程编号以明文保存在本机，角色名不提供身份认证。请勿发送密钥。原有审查和讨论命令仍独立运行。
+
 ## 多轮讨论 · v0.2.0
 
 克隆后进入项目目录，登录 Codex CLI 和 Gemini CLI，再运行以下命令。

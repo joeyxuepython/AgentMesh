@@ -57,12 +57,15 @@ class Client:
             raise BridgeError(name)
         return json.loads(result["content"][0]["text"])
 
-    def review(self, prompt):
+    def initialize(self):
         hello = self.request("initialize", dict(protocolVersion="2025-06-18",
             capabilities={}, clientInfo=dict(name="AgentMesh", version=VERSION)))
         if hello.get("protocolVersion") != "2025-06-18":
             raise BridgeError("Protocol version mismatch")
         self.send(dict(method="notifications/initialized"))
+
+    def review(self, prompt):
+        self.initialize()
         worker = self.call("agent_start", prompt=prompt, cwd=os.getcwd(),
                            mode="plan", label="AgentMesh review")
         target = worker["agentId"]

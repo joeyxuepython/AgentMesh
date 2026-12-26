@@ -4,6 +4,27 @@
 
 Review one Git patch with several command-line agents in parallel. See who flagged each issue and which reviews failed. No Python dependencies.
 
+## Persistent collaboration · v0.3.0
+
+Run `python3 mesh_check.py` to exercise two independent MCP servers, bidirectional messages, file conflicts and restart recovery. This check and the project mailbox need only Python 3.10+ on macOS or Linux.
+
+### Connect both hosts
+
+From a trusted checkout, run `python3 register_mesh.py` to preview the commands. Run `python3 register_mesh.py --apply` to add or update the **agentmesh** entry in Codex and Antigravity, then restart both clients. The default project is the current directory. Pass `--root /absolute/project` to choose another. Both clients must use the same root. Each registration is independent, so check both if one fails. Remove with `codex mcp remove agentmesh` and `agy mcp remove agentmesh`.
+
+Live peer tasks additionally require Node 22+, both authenticated CLIs and the compatible agent-bridge-mcp build in `~/.local/share/agent-bridge-mcp/dist` (agy-mcp.js and codex-mcp.js). For another installation, append `--bridge-dir /absolute/dist` to the printed server commands. The server launches its own stdio bridge and reuses it during the host session. It does not attach to an existing chat. Run `python3 mesh_check.py --live both` for a quota-consuming two-turn recall check in each direction.
+
+### Workflow
+
+1. Use `mesh_post` with text and kind (message, question, decision or task). Poll `mesh_read` with the last seen ID as after. Pages contain up to 100 shared entries. Posting alone does not wake the other agent.
+2. Use `mesh_claim` with paths before editing and `mesh_release` afterwards. Check `mesh_claims` for conflicts. Reservations are atomic and advisory, scoped to role and project. They survive restarts. Use a single editor per role.
+3. Use `mesh_start` with text to dispatch to the opposite backend. Poll `mesh_status` for replies and pending approvals or `mesh_events` with after for event pages. Use `mesh_send` to continue. Use `mesh_steer` to redirect (Antigravity cancels and resends), or `mesh_interrupt` to stop the current turn. Inspect each reply before sending another to retain it in history.
+4. After reconnecting, `mesh_resume` requests the saved thread from the backend. Recovery depends on backend retention. `mesh_finish` archives an idle worker and releases its reservations. One active peer thread per role and project. Default budget is 12 dispatches per server process and the unread worker watchdog is 180 seconds. Nested bridge dispatch is disabled.
+
+The default requests Codex read-only or Antigravity plan mode. To enable development, register with `--apply --edit` and supply paths to `mesh_start`. This requests Codex workspace-write or Antigravity accept-edits. File lists are instructions, not an OS sandbox. Review changes before merging. Pending approvals can be inspected and declined with `mesh_decline` using request. The server never grants a pending permission. Use the original host workflow for actions requiring approval.
+
+Keep `.agentmesh/` private and excluded from version control in every project. It contains plaintext messages, task replies, reservations and thread IDs. Roles are local labels, not authentication. Use trusted projects, scripts and bridge installations only. Keep secrets out of prompts. Existing review and discussion commands continue to use their separate short-lived adapters.
+
 ## Discuss a decision · v0.2.0
 
 After cloning, run from the project root with authenticated Codex and Gemini CLIs.
