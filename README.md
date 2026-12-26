@@ -4,7 +4,7 @@
 
 Review one Git patch with several command-line agents in parallel. See who flagged each issue and which reviews failed. No Python dependencies.
 
-## Persistent collaboration · v0.3.0
+## Persistent collaboration · v0.3.1
 
 Run `python3 mesh_check.py` to exercise two independent MCP servers, bidirectional messages, file conflicts and restart recovery. This check and the project mailbox need only Python 3.10+ on macOS or Linux.
 
@@ -18,8 +18,10 @@ Live peer tasks additionally require Node 22+, both authenticated CLIs and the c
 
 1. Use `mesh_post` with text and kind (message, question, decision or task). Poll `mesh_read` with the last seen ID as after. Pages contain up to 100 shared entries. Posting alone does not wake the other agent.
 2. Use `mesh_claim` with paths before editing and `mesh_release` afterwards. Check `mesh_claims` for conflicts. Reservations are atomic and advisory, scoped to role and project. They survive restarts. Use a single editor per role.
-3. Use `mesh_start` with text to dispatch to the opposite backend. Poll `mesh_status` for replies and pending approvals or `mesh_events` with after for event pages. Use `mesh_send` to continue. Use `mesh_steer` to redirect (Antigravity cancels and resends), or `mesh_interrupt` to stop the current turn. Inspect each reply before sending another to retain it in history.
+3. Use `mesh_start` with text to dispatch to the opposite backend. Poll `mesh_status` for replies and pending approvals or `mesh_events` with after for event pages. Use `mesh_send` to continue. Use `mesh_steer` to redirect (Antigravity cancels and resends), or `mesh_interrupt` to stop the current turn. Before sending or steering, the server saves the previous completed reply even without a status poll. For a complete transcript, wait for completion between prompts. A running turn can still be interrupted or superseded by the bridge.
 4. After reconnecting, `mesh_resume` requests the saved thread from the backend. Recovery depends on backend retention. `mesh_finish` archives an idle worker and releases its reservations. One active peer thread per role and project. Default budget is 12 dispatches per server process and the unread worker watchdog is 180 seconds. Nested bridge dispatch is disabled.
+
+**Recovering reservations after a crash.** Try `mesh_resume` and then `mesh_finish` first. If the worker has stopped and cannot be resumed, check the thread ID in `.agentmesh/codex-session.json`. Run `python3 mesh.py --root . --role codex --recover-worker THREAD_ID` with that exact ID. For Gemini use the gemini role and its corresponding file. Use `orphan` instead of the ID only if the session file is missing and you verified the worker stopped. This local command checks the session lock, removes that role's worker reservations and forgets its local resume pointer. It cannot stop remote work. Manual reservations persist until the owning role calls `mesh_release`.
 
 The default requests Codex read-only or Antigravity plan mode. To enable development, register with `--apply --edit` and supply paths to `mesh_start`. This requests Codex workspace-write or Antigravity accept-edits. File lists are instructions, not an OS sandbox. Review changes before merging. Pending approvals can be inspected and declined with `mesh_decline` using request. The server never grants a pending permission. Use the original host workflow for actions requiring approval.
 

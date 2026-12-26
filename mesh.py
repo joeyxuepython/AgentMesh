@@ -122,6 +122,7 @@ class Mesh:
         if not self.worker:
             raise ValueError("Start or resume a thread first")
         if name in ("mesh_send", "mesh_steer"):
+            self.snapshot()
             self.remaining -= 1
             state = self.link.call(name.replace("mesh_", "agent_"), agentId=self.worker,
                                    prompt=self.instruction(args["text"]))
@@ -132,14 +133,26 @@ class Mesh:
             return self.link.call("agent_events", agentId=self.worker, afterSeq=args.get("after", 0))
         if name == "mesh_interrupt":
             return self.link.call("agent_interrupt", agentId=self.worker)
-        states = self.link.call("agent_result", agentIds=[self.worker])["workers"]
-        if len(states) != 1 or states[0]["agentId"] != self.worker:
-            raise BridgeError("Unexpected worker")
-        state = states[0]
+        state = self.snapshot()
         if name == "mesh_decline":
             if not any(r["requestId"] == args["request"] for r in state["pendingRequests"]):
                 raise ValueError("Unknown request")
             return self.link.call("agent_request_resolve", requestId=args["request"], decision="decline")
+        if name == "mesh_finish":
+            if not state["done"] or state.get("pendingRequests") or state.get("queuedPromptsCount"):
+                raise ValueError("Worker still active")
+            self.link.call("agent_archive", agentId=self.worker)
+            self.store.release_worker(self.owner)
+            self.worker = None
+            self.saved.unlink(missing_ok=True)
+        return state
+
+    def snapshot(self):
+        """Persist a completed turn before the bridge replaces its latest result."""
+        states = self.link.call("agent_result", agentIds=[self.worker])["workers"]
+        if len(states) != 1 or states[0]["agentId"] != self.worker:
+            raise BridgeError("Unexpected worker")
+        state = states[0]
         message = state.get("message")
         message = message.replace("\x00", "").strip()[:32000] if isinstance(message, str) else ""
         message = message.encode("utf8", errors="replace").decode()
@@ -147,14 +160,6 @@ class Mesh:
         if state["done"] and message and key not in self.recorded:
             self.store.post(self.peer, self.role, message)
             self.recorded.add(key)
-        if name == "mesh_finish":
-            if not state["done"] or state.get("pendingRequests") or state.get("queuedPromptsCount"):
-                raise ValueError("Worker still active")
-            self.link.call("agent_archive", agentId=self.worker)
-            if self.paths:
-                self.store.release(self.owner, self.paths)
-            self.worker = None
-            self.saved.unlink(missing_ok=True)
         return state
 
     @property
@@ -166,7 +171,7 @@ class Mesh:
                 if self.paths else "Read only. Do not modify files.")
         return rule + "\nDo not dispatch other agents.\n" + text
 
-    def start(self, args, resume):
+    def lock_session(self):
         if self.worker:
             raise ValueError("Finish the active thread before starting another")
         if not self.lock:
@@ -179,6 +184,24 @@ class Mesh:
             self.lock = lock
         if self.saved.is_symlink():
             raise ValueError("Invalid session file")
+
+    def recover(self, expected):
+        """Local operator only. A dead server alone does not prove a worker stopped."""
+        if os.environ.get("AGENT_BRIDGE_DEPTH", "0") != "0":
+            raise ValueError("Nested recovery disabled")
+        self.lock_session()
+        if self.saved.exists():
+            thread = json.loads(self.saved.read_text())["threadId"]
+            if expected != thread or expected == "orphan":
+                raise ValueError("Confirm the exact saved thread ID after checking it stopped")
+        elif expected != "orphan":
+            raise ValueError("No saved thread. Use orphan only after checking the worker stopped")
+        count = self.store.release_worker(self.owner)
+        self.saved.unlink(missing_ok=True)
+        return count
+
+    def start(self, args, resume):
+        self.lock_session()
         if self.saved.exists() and not resume:
             raise ValueError("Use mesh_resume to restore the previous session")
         saved = json.loads(self.saved.read_text()) if resume else {}
@@ -187,6 +210,8 @@ class Mesh:
             validate(PATHS, paths)
         if paths and not self.edit:
             raise ValueError("Edit mode requires --edit")
+        if not resume and self.owner in self.store.claims().values():
+            raise ValueError("Abandoned worker claims. Check worker before --recover-worker orphan")
         if not self.link:
             self.link = Link(self.root, self.script)
         if paths:
@@ -205,6 +230,7 @@ class Mesh:
             self.remaining -= 1
             state = self.link.call("agent_resume" if resume else "agent_start", **options)
             self.worker = state["agentId"]
+            self.recorded.clear()
             record = dict(threadId=state["threadId"], paths=paths)
             with tempfile.NamedTemporaryFile(mode="w", dir=self.saved.parent, delete=False) as tmp:
                 json.dump(record, tmp)
@@ -259,7 +285,10 @@ def main():
     parser.add_argument("--budget", type=int, default=12)
     parser.add_argument("--bridge-dir", type=Path,
                         default=Path.home()/".local/share/agent-bridge-mcp/dist")
-    parser.add_argument("--call", choices=["mesh_post", "mesh_read", "mesh_claim",
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--recover-worker", metavar="THREAD_ID",
+                        help="Release this role's stopped worker after verifying its ID, or orphan if missing")
+    action.add_argument("--call", choices=["mesh_post", "mesh_read", "mesh_claim",
                                           "mesh_release", "mesh_claims"])
     parser.add_argument("--args", default="{}", help="JSON arguments for one local mailbox call")
     args = parser.parse_args()
@@ -267,6 +296,12 @@ def main():
         parser.error("Budget must be 1..100")
     mesh = Mesh(args.root, args.role, args.bridge_dir, args.edit, args.budget)
     try:
+        if args.recover_worker is not None:
+            try:
+                print(json.dumps({"released": mesh.recover(args.recover_worker)}))
+            except (OSError, ValueError, KeyError) as exc:
+                parser.error(str(exc))
+            return
         if args.call:
             try:
                 print(json.dumps(mesh.call(args.call, json.loads(args.args)), ensure_ascii=False))

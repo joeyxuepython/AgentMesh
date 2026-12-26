@@ -46,7 +46,7 @@ class MeshTests(unittest.TestCase):
         m = self.mesh()
         def request(method, **params):
             return handle(m, dict(id=1, jsonrpc="2.0", method=method, params=params))
-        self.assertEqual(request("initialize")["result"]["serverInfo"]["version"], "0.3.0")
+        self.assertEqual(request("initialize")["result"]["serverInfo"]["version"], "0.3.1")
         self.assertIn("mesh_post", [t["name"] for t in request("tools/list")["result"]["tools"]])
         self.assertEqual(request("bad")["error"]["code"], -32601)
         for name, args in [("mesh_read", {"after": True}), ("mesh_post", {"text": " "}),
@@ -54,6 +54,78 @@ class MeshTests(unittest.TestCase):
                            ("mesh_claim", {"paths": []}), ("mesh_approve", {})]:
             self.assertTrue(request("tools/call", name=name, arguments=args)["result"]["isError"])
         self.assertIsNone(handle(m, dict(jsonrpc="2.0", method="notifications/initialized")))
+
+    def test_followup_saves_unpolled_answer(self):
+        for op in ("mesh_send", "mesh_steer"):
+            with self.subTest(op=op):
+                m = self.mesh()
+                before = len(m.store.read())
+                m.call("mesh_start", dict(text="Q1"))
+                m.link.state.update(done=True, message="A1")
+                m.call(op, dict(text="Q2"))
+                m.link.state.update(done=True, message="A2")
+                m.call("mesh_status", {})
+                m.call("mesh_finish", {})
+                self.assertEqual([e["text"] for e in m.store.read()[before:]],
+                                 ["Q1", "A1", "Q2", "A2"])
+                m.close()
+
+    def test_repeat_answers_and_duplicate_polls(self):
+        m = self.mesh()
+        m.call("mesh_start", dict(text="one"))
+        m.link.state.update(done=True, message="same")
+        m.call("mesh_status", {})
+        m.call("mesh_status", {})
+        m.call("mesh_send", dict(text="two"))
+        m.call("mesh_finish", {})
+        self.assertEqual([e["text"] for e in m.store.read()], ["one", "same", "two", "same"])
+
+    def test_unverified_result_stops_followup(self):
+        m = self.mesh()
+        m.call("mesh_start", dict(text="one"))
+        m.link.state.update(agentId="wrong", done=True, message="wrong")
+        with self.assertRaises(BridgeError):
+            m.call("mesh_send", dict(text="two"))
+        self.assertEqual([e["text"] for e in m.store.read()], ["one"])
+        self.assertEqual(m.remaining, 11)
+
+    def test_recovery_checks_lock_and_id(self):
+        a = self.mesh(edit=True)
+        a.call("mesh_start", dict(text="edit", paths=["a.py"]))
+        a.store.claim("gemini-worker", ["b.py"])
+        a.store.claim("codex", ["c.py"])
+        b = self.mesh()
+        with self.assertRaises(ValueError):
+            b.recover("t")
+        a.close()
+        for wrong in ("other", "orphan"):
+            with self.assertRaises(ValueError):
+                b.recover(wrong)
+        self.assertTrue(a.saved.exists())
+        self.assertEqual(len(b.store.claims()), 3)
+        self.assertEqual(b.recover("t"), 1)
+        self.assertEqual(b.store.claims(), {"b.py": "gemini-worker", "c.py": "codex"})
+        self.assertFalse(a.saved.exists())
+
+    def test_orphan_recovery_cli(self):
+        import subprocess
+        m = self.mesh()
+        m.store.claim(m.owner, ["lost.py"])
+        with self.assertRaises(ValueError):
+            m.call("mesh_start", dict(text="new"))
+        result = subprocess.run([sys.executable, "mesh.py", "--role", "codex",
+                                 "--root", str(self.root), "--recover-worker", "orphan"],
+                                capture_output=True, text=True, check=True)
+        self.assertIn('"released": 1', result.stdout)
+        self.assertFalse(m.store.claims())
+
+    def test_changed_path_cleanup(self):
+        m = self.mesh(edit=True)
+        m.call("mesh_start", dict(text="edit", paths=["a.py"]))
+        (self.root / "a.py").symlink_to(self.root.parent / "outside")
+        m.link.state.update(done=True)
+        m.call("mesh_finish", {})
+        self.assertFalse(m.store.claims())
 
     def test_thread(self):
         a = self.mesh(edit=True)

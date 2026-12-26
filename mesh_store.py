@@ -448,6 +448,16 @@ class Store:
 
         self._run_write(write)
 
+    def release_worker(self, owner: str) -> int:
+        """Caller holds this worker's session lock. Paths may have changed since claim."""
+        if owner not in ("codex-worker", "gemini-worker"):
+            raise ValueError("Expected a worker reservation owner")
+
+        def write(conn: sqlite3.Connection) -> int:
+            return conn.execute("DELETE FROM claims WHERE owner = ?", (owner,)).rowcount
+
+        return self._run_write(write)
+
     def claims(self) -> dict[str, str]:
         """Return all active file reservations as {relative_path: owner}."""
         def query(conn: sqlite3.Connection) -> dict[str, str]:
