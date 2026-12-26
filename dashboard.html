@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>AgentMesh · Review</title>
+<style>
+*{box-sizing:border-box}body{background:#f4f6f9;color:#172943;margin:0;font:15px/1.55 system-ui,sans-serif}
+header{background:#12243d;color:white}nav,main{max-width:1080px;margin:auto;padding:0 24px}
+nav,.bar,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}nav{min-height:76px;padding-block:14px}
+b{font-size:20px;letter-spacing:-.6px}nav i{width:24px;height:24px;transform:rotate(45deg);border:6px double #64e2cb;border-radius:5px}
+button,select,input,.open{background:white;color:inherit;font:inherit;border:1px solid #cbd5e2;border-radius:8px;padding:9px 14px;max-width:100%}
+button,select,.open{cursor:pointer}button:hover,.open:hover{border-color:#118476}.open{margin-left:auto;background:#64e2cb;border:none;color:#10253d;font-weight:600}
+#lang{background:transparent;color:white;border-color:#677489}h1{letter-spacing:-1px;font-size:32px;margin:0}
+main{padding-block:36px}.bar{justify-content:space-between;margin-bottom:20px}
+#source,small,#count{color:#526580;font-size:14px;overflow-wrap:anywhere}
+#stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:22px 0}
+article,section{background:white;border:1px solid #dbe2eb;border-radius:12px;overflow:hidden}
+article{padding:16px 20px;border-top:3px solid var(--accent)}strong{display:block;font-size:30px;line-height:1.3}
+.line{padding:16px 20px;border-bottom:1px solid #e5eaf1}input{flex:1;min-width:120px}
+.item{padding:20px;border-bottom:1px solid #e5eaf1;overflow-wrap:anywhere}
+.item:last-child{border:none}.tag{display:inline-block;font-size:12px;font-weight:650;border-radius:5px;padding:3px 8px;margin-right:10px}
+code{font:600 14px ui-monospace,monospace}p{margin:10px 0}#error:not(:empty){padding:14px;background:#ffe9e6;color:#9d2820;border-radius:8px;margin:14px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+#agents{display:flex;gap:14px;flex-wrap:wrap;overflow-wrap:anywhere;margin-bottom:20px}
+#count{padding:12px 20px 0}#empty{padding:36px 20px;text-align:center}
+@media(max-width:660px){#stats{grid-template-columns:1fr 1fr}nav,main{padding-inline:14px}.line>*{width:100%;flex:auto}h1{font-size:26px}.open{font-size:13px;padding:8px}}
+@media print{nav,.line{display:none}.item{break-inside:avoid}}
+</style>
+<header><nav><i></i><b>AgentMesh</b><button class="open" id="open"></button><input hidden type="file" id="file" accept=".json,application/json"><button id="lang"></button></nav></header>
+<main>
+<div class="bar"><h1 id="title"></h1><span id="source"></span></div>
+<div id="error" role="alert"></div><div id="stats"></div><div id="agents"></div>
+<section><div class="line"><input type="search" id="search"><select id="level"></select><select id="who"></select><button id="clear"></button></div>
+<div id="count" aria-live="polite"></div><div id="items"></div></section>
+</main>
+<script id="data" type="application/json">null</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+let zh=navigator.language.startsWith("zh"), report=JSON.parse($("data").textContent), filename="", invalid=false;
+const tr=(en,cn)=>zh?cn:en;
+const levels=["error","warning","info"], colors=["#be3f40","#a65a09","#2465b2","#087969"];
+function element(tag,value,cls){
+  const e=document.createElement(tag); e.textContent=value; if(cls)e.className=cls; return e;
+}
+function valid(r){
+  const str=s=>typeof s==="string" && s.trim().length>0;
+  return r && Array.isArray(r.reviewers) && r.reviewers.length>0 && r.reviewers.every(str)
+    && new Set(r.reviewers).size===r.reviewers.length
+    && r.failures && typeof r.failures==="object" && !Array.isArray(r.failures)
+    && Object.entries(r.failures).every(([n,v])=>r.reviewers.includes(n)&&str(v))
+    && Array.isArray(r.findings) && r.findings.every(f=>f && str(f.file)&&str(f.message)
+    && Number.isSafeInteger(f.line)&&f.line>0&&levels.includes(f.severity)
+    && Array.isArray(f.reviewers)&&f.reviewers.length&&f.reviewers.every(n=>r.reviewers.includes(n)));
+}
+function options(id,all,values){
+  const e=$(id),old=e.value;
+  e.replaceChildren(new Option(all,""),...values.map(([v,label])=>new Option(label,v)));
+  e.value=values.some(([v])=>v===old)?old:""; e.setAttribute("aria-label",all);
+}
+function severity(i){return zh?["错误","警告","提示"][i]:["Error","Warning","Info"][i]}
+function draw(){
+  document.documentElement.lang=zh?"zh-CN":"en";
+  $("open").textContent=tr("Open JSON","打开 JSON");
+  $("lang").textContent=zh?"EN":"中文";
+  $("title").textContent=tr("Code review","代码审查");
+  $("source").textContent=filename||(report?.demo?tr("Offline demo","离线演示"):report?tr("Embedded report","内嵌报告"):"");
+  $("clear").textContent=tr("Reset","重置");
+  $("search").placeholder=tr("Search files or messages","搜索文件或问题描述");
+  $("search").setAttribute("aria-label",$("search").placeholder);
+  const names=report?.reviewers||[], failed=Object.entries(report?.failures||{});
+  options("level",tr("All severities","全部级别"),levels.map((l,i)=>[l,severity(i)]));
+  options("who",tr("All reviewers","全部审查器"),names.map(n=>[n,n]));
+  $("error").textContent=[...(invalid?[tr("Invalid report. Previous view retained.","报告格式无效，保留原视图。")]:[]),
+    ...failed.map(([n,e])=>tr("Incomplete","未完成")+" · "+n+" — "+e)].join("\n");
+  $("agents").replaceChildren(...names.map(n=>{
+    const bad=Object.hasOwn(report.failures,n),tag=element("span",(bad?"× ":"✓ ")+n);
+    tag.style.color=colors[bad?0:3];return tag;
+  }));
+  $("stats").replaceChildren(...[3,0,1,2].map(i=>{
+    const card=element("article","");card.style.setProperty("--accent",colors[i]);
+    card.append(element("small",i===3?tr("Completed","审查完成"):severity(i)),
+      element("strong",i===3?(names.length-failed.length)+" / "+names.length:
+        (report?.findings||[]).filter(f=>f.severity===levels[i]).length));return card;
+  }));
+  filter();
+}
+function filter(){
+  const q=$("search").value.trim().toLowerCase(),who=$("who").value,level=$("level").value;
+  const rows=(report?.findings||[]).filter(f=>(!who||f.reviewers.includes(who))&&(!level||level===f.severity)
+    &&(f.file+" "+f.message).toLowerCase().includes(q));
+  $("count").textContent=report?tr("Showing ","显示 ")+rows.length+" / "+report.findings.length:"";
+  $("items").replaceChildren(...rows.map(f=>{
+    const div=element("div","","item"),i=levels.indexOf(f.severity),tag=element("span",severity(i),"tag");
+    tag.style.color=colors[i];tag.style.background=colors[i]+"14";
+    div.append(tag,element("code",f.file+":"+f.line),element("p",f.message),element("small",f.reviewers.join(" · ")));return div;
+  }));
+  if(!rows.length){
+    const e=element("div",!report?tr("Open an AgentMesh JSON report to begin.","打开 AgentMesh JSON 报告开始查看。"):
+      report.findings.length?tr("No matches. Try resetting filters.","没有匹配项，请重置筛选。"):
+      Object.keys(report.failures).length?tr("Review incomplete. No findings returned.","审查未完成，暂无结果。"):
+      tr("No findings returned.","未发现问题。"));e.id="empty";$("items").append(e);
+  }
+}
+function reset(){for(const id of ["search","who","level"])$(id).value="";filter()}
+$("open").onclick=()=>$("file").click();
+$("file").onchange=async()=>{
+  const file=$("file").files[0];if(!file)return;
+  try{
+    const next=JSON.parse(await file.text());if(!valid(next))throw Error();
+    report=next;filename=file.name;invalid=false;reset();
+  }catch{invalid=true}
+  $("file").value="";draw();
+};
+$("lang").onclick=()=>{zh=!zh;draw()};
+$("clear").onclick=reset;
+for(const id of ["search","level","who"])$(id).oninput=filter;
+draw();
+</script>
+</html>

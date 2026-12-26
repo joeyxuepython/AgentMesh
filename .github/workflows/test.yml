@@ -17,3 +17,16 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m unittest -v
       - run: python agentmesh.py --demo
+  dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install playwright==1.55.0
+      - run: python agentmesh.py --demo --html demo.html
+      - run: python ci/dashboard_check.py

@@ -14,15 +14,22 @@ python3 agentmesh.py --demo
 
 示例使用两个本地规则检查器，不联网、不消耗模型额度。它们会发现 orders.py 第 2 行的调试断点，并共同指出 util.py 第 1 行的行尾空格。示例检查器仅处理简单的 Git 补丁。
 
-## 审查已暂存的改动
+## 可视化报告
 
-先安装并登录要用的命令行工具。检查 reviewers.json，复制到可信位置后按需修改。Codex 和 Antigravity 配置属于实验性示例，请先用无敏感信息的小补丁确认本机版本能从标准输入接收内容并返回 JSON。
+执行 `python3 agentmesh.py --demo --html demo.html` 后双击 demo.html。可按审查器、严重程度和关键词筛选，切换中英文，或打开已有的 JSON 报告。报告可离线查看，包含完整审查意见，请妥善保管。每次生成时需使用新文件名。
 
-在 AgentMesh 目录运行以下命令，把路径换成目标仓库的实际路径。
+## 真实模型联调
+
+默认配置使用 Codex CLI 和已注册在 Codex 中的 agy-agents MCP 服务。项目不附带该服务。请确认两款 CLI 均已登录，并通过 `codex mcp get agy-agents` 检查可信的 stdio 配置。适配器会单独启动服务，继承环境并使用临时目录，不支持自定义服务环境变量和工作目录。需要允许 agent_start、agent_result 和 agent_wait。遇到审批请求时会报告未完成，不会自动批准。
 
 ```sh
-git -C /path/to/repo diff --cached --no-ext-diff --no-textconv | python3 agentmesh.py --config reviewers.json --timeout 120 --json
+# 使用虚构的折扣计算样例，会消耗模型额度
+python3 live_check.py
+# 请先确认暂存内容适合发送，再把下方路径替换为目标仓库
+git -C /path/to/repo diff --cached --no-ext-diff --no-textconv | python3 agentmesh.py --config reviewers.json --timeout 180 --html review.html --json
 ```
+
+没有安装 agy-agents 时，可以把 reviewers.json 复制为 reviewers.local.json，移除 antigravity 项或换成兼容命令，运行时指定新配置。占位符 `{python}` 和 `{agentmesh}` 分别代表当前 Python 解释器与项目目录。
 
 配置可包含 1 至 12 个审查器，最多同时运行 4 个。每个命令在独立临时目录中运行，继承当前环境和用户权限。脚本请使用绝对路径。仅使用可信配置，避免把密钥和私有代码发给外部服务。模型调用可能产生费用。请人工核实报告中的位置和建议。
 

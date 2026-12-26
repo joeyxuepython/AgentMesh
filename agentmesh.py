@@ -52,10 +52,13 @@ def parse(raw):
 
 def review(spec, patch, timeout):
     prompt = PROMPT + spec.get("focus", "correctness") + "\nPATCH\n" + patch
+    base = str(Path(__file__).resolve().parent)
+    cmd = [sys.executable if arg == "{python}" else arg.replace("{agentmesh}", base)
+           for arg in spec["command"]]
     with tempfile.TemporaryDirectory() as work:
         try:
             with subprocess.Popen(
-                spec["command"], cwd=work, stdin=subprocess.PIPE,
+                cmd, cwd=work, stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 start_new_session=True,
             ) as proc:
@@ -69,7 +72,12 @@ def review(spec, patch, timeout):
                     proc.wait()
                     return [], "timeout"
                 if proc.returncode:
-                    return [], f"exit {proc.returncode}"
+                    reason = f"exit {proc.returncode}"
+                    if spec["command"] == ["{python}", "{agentmesh}/antigravity.py"]:
+                        reason = {10: "check codex mcp get agy-agents",
+                                  11: "MCP review blocked or bridge unavailable",
+                                  12: "invalid MCP response JSON"}.get(proc.returncode, reason)
+                    return [], reason
                 return parse(output.decode()), None
         except OSError:
             return [], "cannot launch command"
@@ -114,8 +122,17 @@ def render(report):
     return "\n".join(lines)
 
 
+def write_html(path, report, demo=False):
+    template = Path(__file__).with_name("dashboard.html").read_text(encoding="utf8")
+    payload = json.dumps(dict(report, demo=demo)).replace("<", r"\u003c")
+    with path.open("x", encoding="utf8") as output:
+        output.write(template.replace(">null</script>", ">" + payload + "</script>", 1))
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--html", type=Path, help="Create a new standalone HTML report")
+    cli.add_argument("--version", action="version", version="AgentMesh 0.1.0")
     mode = cli.add_mutually_exclusive_group(required=True)
     mode.add_argument("--demo", action="store_true")
     mode.add_argument("--config", type=Path, help="Trusted JSON command file")
@@ -135,6 +152,8 @@ def main():
             config = json.loads(args.config.read_text(encoding="utf8"))
             patch = sys.stdin.buffer.read(LIMIT + 1).decode()
         report = run(config, patch, args.timeout)
+        if args.html:
+            write_html(args.html, report, args.demo)
     except (OSError, ValueError) as exc:
         cli.error(str(exc))
     if args.json:

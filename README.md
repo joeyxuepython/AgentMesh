@@ -20,14 +20,35 @@ INFO util.py:1 [debug, style] Remove trailing whitespace.
 
 Two deterministic checkers inspect sample.diff. They illustrate attribution without accounts, network requests or model fees. They only handle simple Git patches.
 
+## Interactive review report
+
+Run `python3 agentmesh.py --demo --html demo.html` and open demo.html locally.
+Filter by reviewer or severity, search messages and paths, switch languages or load a saved
+JSON report. The HTML includes all findings and needs no server. Choose a new filename
+each time. Keep reports private if they contain sensitive information.
+
 ## Review staged changes
 
-Install and authenticate the CLIs you want to use. Inspect reviewers.json, copy it to a trusted location and edit the command arrays. The Codex and Antigravity examples are experimental. Verify stdin and JSON support with your installed versions on a nonsensitive patch first.
+The bundled configuration pairs Codex CLI with Antigravity via an existing
+**agy-agents** stdio MCP server registered in Codex. This project does not install the
+bridge. Authenticate both CLIs and check `codex mcp get agy-agents` locally.
+The adapter uses the server command and arguments from the enabled entry, with
+inherited environment and a temporary directory. Custom server env and cwd settings
+are unsupported. Only use a bridge you trust. The adapter starts its own stdio session
+and does not reuse a running chat or approve tool requests.
 
 ```sh
-# Run from AgentMesh, replacing the path with your repository
-git -C /path/to/repo diff --cached --no-ext-diff --no-textconv | python3 agentmesh.py --config reviewers.json --timeout 120 --json
+# Synthetic discount regression. Uses live model quota.
+python3 live_check.py
+# Replace the path with your repository. Review the staged patch before sending.
+git -C /path/to/repo diff --cached --no-ext-diff --no-textconv | python3 agentmesh.py --config reviewers.json --timeout 180 --html review.html --json
 ```
+
+If you do not have the bridge, copy reviewers.json to reviewers.local.json and
+remove the antigravity entry or replace it with a compatible command. The placeholders
+`{python}` and `{agentmesh}` resolve to the current interpreter and project directory.
+The bridge requires agent_start, agent_result and agent_wait. A blocked worker, pending
+approval or malformed response makes the review incomplete. No raw stderr is published.
 
 Each command runs in a separate temporary directory with your environment. Use absolute paths for local scripts. Commands can access files, credentials and networks with your permissions. Only run trusted configurations. Inspect patches for secrets before sending them to providers. Reviews may incur charges. Treat model output as untrusted and verify suggestions manually. Never run a contributor's config with CI secrets.
 
