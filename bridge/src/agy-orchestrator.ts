@@ -117,7 +117,7 @@ export class AgyOrchestrator implements AgentOrchestrator {
         clientCapabilities: {},
         clientInfo: {
           name: "agy_bridge_mcp",
-          version: "0.5.0",
+          version: "0.6.0",
         },
       }),
     );
@@ -308,6 +308,23 @@ export class AgyOrchestrator implements AgentOrchestrator {
     this.store.recordEvent(worker, "session/close", "Session closed.");
     this.store.setStatus(worker, "archived");
     return this.store.snapshot(worker);
+  }
+
+  async approveOnce(agentId: string, requestId: string, toolCallId: string): Promise<Record<string, unknown>> {
+    const worker = this.store.requireWorker(agentId);
+    const pending = this.store.getPendingApproval(requestId);
+    if (!pending || pending.agentId !== agentId || worker.status !== "waiting" ||
+        pending.method !== "session/request_permission" || pending.params.sessionId !== worker.threadId ||
+        !asString(toolCallId) || asObject(pending.params.toolCall).toolCallId !== toolCallId) {
+      throw new Error("Unknown or mismatched permission request");
+    }
+    const options = Array.isArray(pending.params.options) ? pending.params.options.map(asObject) : [];
+    const once = options.filter(o => o.kind === "allow_once");
+    const optionId = asString(once[0]?.optionId);
+    if (!optionId || once.length !== 1 || options.filter(o => o.optionId === optionId).length !== 1) {
+      throw new Error("Expected one unambiguous allow_once option");
+    }
+    return this.resolveRequest(requestId, {optionId});
   }
 
   async resolveRequest(requestId: string, payload: ResolveRequestPayload): Promise<Record<string, unknown>> {

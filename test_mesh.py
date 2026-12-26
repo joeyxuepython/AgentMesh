@@ -47,7 +47,7 @@ class MeshTests(unittest.TestCase):
         m = self.mesh()
         def request(method, **params):
             return handle(m, dict(id=1, jsonrpc="2.0", method=method, params=params))
-        self.assertEqual(request("initialize")["result"]["serverInfo"]["version"], "0.5.0")
+        self.assertEqual(request("initialize")["result"]["serverInfo"]["version"], "0.6.0")
         self.assertIn("mesh_post", [t["name"] for t in request("tools/list")["result"]["tools"]])
         self.assertEqual(request("bad")["error"]["code"], -32601)
         for name, args in [("mesh_read", {"after": True}), ("mesh_post", {"text": " "}),
@@ -181,6 +181,23 @@ class MeshTests(unittest.TestCase):
         else:
             store.claim("gemini", ["readme.md"])
             self.assertEqual(len(store.claims()), 2)
+
+    def test_single_approval_is_scoped_to_unified_codex(self):
+        for m in (self.mesh(), self.mesh("gemini", standalone=False)):
+            self.assertNotIn("mesh_approve_once", m.tools)
+        with patch.dict(os.environ, AGENT_BRIDGE_DEPTH="1"):
+            self.assertNotIn("mesh_approve_once", self.mesh(standalone=False).tools)
+        m = self.mesh(standalone=False)
+        with patch("mesh.SharedLink", Fake):
+            m.call("mesh_start", dict(text="read"))
+        m.link.state["pendingRequests"] = [dict(requestId="one", method="session/request_permission",
+                                                params=dict(toolCall=dict(toolCallId="call")))]
+        for req, call in (("other", "call"), ("one", "wrong")):
+            with self.assertRaises(ValueError):
+                m.call("mesh_approve_once", dict(request=req, toolCallId=call))
+        m.call("mesh_approve_once", dict(request="one", toolCallId="call"))
+        self.assertEqual(m.link.calls[-1], ("agent_approve_once",
+                         dict(agentId="a", requestId="one", toolCallId="call")))
 
     def test_policy(self):
         m = self.mesh()

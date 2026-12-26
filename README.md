@@ -4,7 +4,7 @@
 
 Review one Git patch with several command-line agents in parallel. See who flagged each issue and which reviews failed. No Python dependencies.
 
-## Unified collaboration · v0.5.0
+## Unified collaboration · v0.6.0
 
 AgentMesh bundles the Antigravity ACP and Codex app-server adapters in one TypeScript core. Each host registers one Python stdio endpoint named `agentmesh`. Both endpoints use the same project SQLite journal. The first peer call starts a shared Node process for that user, checkout and project. The two worker pools start their respective CLIs on demand. Model workers still consume memory.
 
@@ -39,7 +39,7 @@ Run `python3 mesh_check.py --live both` for two real same-thread recall tests us
 
 **Recovering reservations after a crash.** Try `mesh_resume` and then `mesh_finish` first. If the worker has stopped and cannot be resumed, check the thread ID in `.agentmesh/codex-session.json`. Run `python3 mesh.py --root . --role codex --recover-worker THREAD_ID` with that exact ID. For Gemini use the gemini role and its corresponding file. Use `orphan` instead of the ID only if the session file is missing and you verified the worker stopped. This local command checks the session lock, removes that role's worker reservations and forgets its local resume pointer. It cannot stop remote work. Manual reservations persist until the owning role calls `mesh_release`.
 
-The default requests Codex read-only or Antigravity plan mode. To enable development, register with `--apply --edit` and supply paths to `mesh_start`. This requests Codex workspace-write or Antigravity accept-edits. File lists are instructions, not an OS sandbox. Review changes before merging. Pending approvals can be inspected and declined with `mesh_decline` using request. The server never grants a pending permission. Use the original host workflow for actions requiring approval.
+The default requests Codex read-only or Antigravity plan mode. To enable development, register with `--apply --edit` and supply paths to `mesh_start`. This requests Codex workspace-write or Antigravity accept-edits. File lists are instructions, not an OS sandbox. Review changes before merging. Pending approvals can be inspected and declined with `mesh_decline` using request. In unified mode the Codex host can approve a single Antigravity request. Inspect the complete tool arguments in `mesh_status`, verify user authorization, then call `mesh_approve_once` with `request` set to requestId and `toolCallId` from params.toolCall.toolCallId. Only an explicit ACP allow_once option is accepted. Each subsequent command needs its own decision. After rebuilding, reconnect the MCP clients so the old core can exit.
 
 Keep `.agentmesh/` private and excluded from version control in every project. It contains plaintext messages, task replies, reservations and thread IDs. Roles are local labels, not authentication. Use trusted projects, scripts and bridge installations only. Keep secrets out of prompts. Existing review and discussion commands continue to use their separate short-lived adapters.
 

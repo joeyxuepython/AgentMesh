@@ -46,6 +46,9 @@ tool("mesh_decline", "Decline a pending request. No automatic approval.", ["requ
 MAILBOX = {"mesh_post", "mesh_read", "mesh_claims", "mesh_claim", "mesh_release"}
 STANDALONE = set(TOOLS)
 tool("mesh_info", "Check the shared project core PID, memory and peer health.")
+tool("mesh_approve_once", "Approve one Antigravity permission only after inspecting the full "
+     "mesh_status request and verifying user authorization. Supply requestId and params.toolCall.toolCallId.",
+     ["request", "toolCallId"], request=TEXT, toolCallId=TEXT)
 UNIFIED = set(TOOLS)
 tool("mesh_prepare", "Prepare only. Call the returned tool on the existing host bridge, "
      "then agent_result and mesh_record. Claim edit paths first.", ["text"], text=TEXT, paths=PATHS)
@@ -92,6 +95,8 @@ class Mesh:
         self.recorded = set()
         self.unified = not (standalone or host)
         enabled = UNIFIED if self.unified else (STANDALONE if standalone else HOST)
+        if role != "codex":
+            enabled = enabled - {"mesh_approve_once"}
         if os.environ.get("AGENT_BRIDGE_DEPTH", "0") != "0":
             enabled = MAILBOX
         self.tools = {k: v for k, v in TOOLS.items() if k in enabled}
@@ -178,6 +183,13 @@ class Mesh:
         if name == "mesh_interrupt":
             return self.link.call("agent_interrupt", agentId=self.worker)
         state = self.snapshot()
+        if name == "mesh_approve_once":
+            if not any(r["requestId"] == args["request"] and
+                       r["params"]["toolCall"]["toolCallId"] == args["toolCallId"]
+                       for r in state["pendingRequests"] if r.get("method") == "session/request_permission"):
+                raise ValueError("Unknown or mismatched permission request")
+            return self.link.call("agent_approve_once", agentId=self.worker,
+                                  requestId=args["request"], toolCallId=args["toolCallId"])
         if name == "mesh_decline":
             if not any(r["requestId"] == args["request"] for r in state["pendingRequests"]):
                 raise ValueError("Unknown request")

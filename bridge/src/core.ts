@@ -32,7 +32,7 @@ process.on("SIGINT", stop);
 checkIdle();
 
 type Args = {agentId: string; agentIds: string[]; prompt: string; threadId: string;
-  requestId: string; mode?: string; sandbox?: string; afterSeq?: number; timeoutSeconds?: number};
+  requestId: string; toolCallId: string; mode?: string; sandbox?: string; afterSeq?: number; timeoutSeconds?: number};
 
 async function dispatch(pool: AgentOrchestrator, name: string, args: Args) {
   switch (name) {
@@ -56,6 +56,9 @@ async function dispatch(pool: AgentOrchestrator, name: string, args: Args) {
     case "agent_steer": return pool.steer(args.agentId, args.prompt);
     case "agent_events": return pool.events(args.agentId, args.afterSeq);
     case "agent_interrupt": return pool.interrupt(args.agentId);
+    case "agent_approve_once":
+      if (!(pool instanceof AgyOrchestrator)) throw new Error("Antigravity only");
+      return pool.approveOnce(args.agentId, args.requestId, args.toolCallId);
     case "agent_request_resolve": return pool.resolveRequest(args.requestId, {decision: "decline"});
     case "agent_archive": return pool.archive(args.agentId);
     default: throw new Error("Unsupported bridge operation");

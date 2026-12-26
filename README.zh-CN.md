@@ -2,7 +2,7 @@
 
 把同一份 Git 改动交给多个命令行工具并行审查。报告会保留每条意见的来源，也会标记未完成的审查。
 
-## 统一通信与协同开发 · v0.5.0
+## 统一通信与协同开发 · v0.6.0
 
 两个通信桥已合并进 AgentMesh。Codex 和反重力各自只需注册一个名为 `agentmesh` 的 Python 入口。相同用户、代码安装目录和项目目录共享一个 Node 后台，按需启动反重力 ACP 与 Codex app-server。两个入口共用 SQLite 账本，模型工作进程仍分别占用内存。
 
@@ -36,6 +36,7 @@ python3 register_mesh.py --apply
 | 查看回复、审批和事件 | mesh_status、mesh_events |
 | 中途纠偏、中断 | mesh_steer、mesh_interrupt |
 | 请求恢复已有线程、归档并释放文件 | mesh_resume、mesh_finish |
+| 单次批准反重力权限请求 | mesh_approve_once（统一模式的 Codex 端） |
 | 拒绝待处理的权限请求 | mesh_decline |
 
 每个项目的每个角色最多同时控制一个对端线程。发送或纠偏前会自动记录上一轮已完成的回复，无需先查询状态。若要保留完整记录，请等每轮完成再追加消息，进行中的回复可能被底层服务中断或覆盖。线程恢复依赖底层服务保留记录。Antigravity 纠偏会取消当前轮再发送。默认每个服务进程最多调度 12 次，工作线程连续 180 秒未被读取会触发看门狗，禁止嵌套派发。
@@ -48,7 +49,7 @@ python3 mesh.py --root . --role codex --recover-worker THREAD_ID
 
 仅在会话文件缺失且确认工作线程已停止时，才可用 `orphan` 代替编号。命令会检查会话锁、释放该角色的工作线程预约并移除本地恢复记录，不能停止远端任务。手动预约仍由原角色使用 mesh_release 释放。
 
-默认使用 Codex 只读或 Antigravity 规划模式。用 `python3 register_mesh.py --apply --edit` 注册后，给 mesh_start 指定 paths 才会启用工作区写入或接受编辑。预约只协调分工，无法从操作系统层面阻止越界修改。待审批的操作不会自动放行，需批准时请使用原客户端的审批流程。
+默认使用 Codex 只读或 Antigravity 规划模式。用 `python3 register_mesh.py --apply --edit` 注册后，给 mesh_start 指定 paths 才会启用工作区写入或接受编辑。预约只协调分工，无法从操作系统层面阻止越界修改。待审批的操作不会自动放行，请先用 mesh_status 检查完整工具参数和用户授权范围。调用 mesh_approve_once 时，request 填 requestId，toolCallId 填 params.toolCall.toolCallId。仅接受明确且唯一的 allow_once 选项，后续命令须分别审批。升级编译后请断开旧 MCP 客户端，等旧后台退出再重连。
 
 请在每个项目中将 `.agentmesh/` 加入忽略列表。消息、任务回复、预约和线程编号以明文保存在本机，角色名不提供身份认证。请勿发送密钥。原有审查和讨论命令仍独立运行。
 

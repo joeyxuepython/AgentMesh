@@ -109,7 +109,7 @@ export class CodexOrchestrator implements AgentOrchestrator {
       clientInfo: {
         name: "codex_bridge_mcp",
         title: "Codex Bridge MCP",
-        version: "0.5.0",
+        version: "0.6.0",
       },
       capabilities: {
         experimentalApi: true,

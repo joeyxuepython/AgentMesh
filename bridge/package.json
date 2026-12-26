@@ -1,6 +1,6 @@
 {
   "name": "agentmesh-core",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Lightweight bidirectional MCP bridge between Antigravity (agy acp) and OpenAI Codex (codex app-server)",
   "license": "MIT",
   "type": "module",
