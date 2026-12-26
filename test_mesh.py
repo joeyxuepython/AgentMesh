@@ -35,6 +35,7 @@ class MeshTests(unittest.TestCase):
             self.addCleanup(mock.stop)
 
     def mesh(self, role="codex", **kwargs):
+        kwargs.setdefault("standalone", True)
         m = Mesh(self.root, role, self.root, **kwargs)
         self.addCleanup(m.close)
         return m
@@ -46,7 +47,7 @@ class MeshTests(unittest.TestCase):
         m = self.mesh()
         def request(method, **params):
             return handle(m, dict(id=1, jsonrpc="2.0", method=method, params=params))
-        self.assertEqual(request("initialize")["result"]["serverInfo"]["version"], "0.3.1")
+        self.assertEqual(request("initialize")["result"]["serverInfo"]["version"], "0.4.0")
         self.assertIn("mesh_post", [t["name"] for t in request("tools/list")["result"]["tools"]])
         self.assertEqual(request("bad")["error"]["code"], -32601)
         for name, args in [("mesh_read", {"after": True}), ("mesh_post", {"text": " "}),
@@ -231,3 +232,74 @@ for line in sys.stdin:
             finally:
                 link.close()
             self.assertIsNotNone(link.proc.poll())
+
+
+class HostTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        env = patch.dict(os.environ, AGENT_BRIDGE_DEPTH="0")
+        env.start()
+        self.addCleanup(env.stop)
+
+    def host(self, role="codex", **kwargs):
+        m = Mesh(self.root, role, self.root, **kwargs)
+        self.addCleanup(m.close)
+        return m
+
+    @patch("subprocess.Popen", side_effect=AssertionError("unexpected child process"))
+    @patch("mesh.Link", side_effect=AssertionError("unexpected bridge"))
+    def test_host_round_trips(self, link, popen):
+        for role, peer, server, policy in [
+            ("codex", "gemini", "agy-agents", {"mode": "plan"}),
+            ("gemini", "codex", "codex-bridge", {"sandbox": "read-only"}),
+        ]:
+            m = self.host(role)
+            self.assertNotIn("mesh_start", m.tools)
+            with self.assertRaises(ValueError):
+                m.call("mesh_resume", {})
+            plan = m.call("mesh_prepare", {"text": "ping"})
+            self.assertFalse(plan["dispatched"])
+            self.assertEqual(plan["server"], server)
+            self.assertEqual(plan["tool"], "agent_start")
+            self.assertEqual(plan["arguments"], dict(cwd=str(self.root.resolve()),
+                prompt="Read only. Do not modify files.\nDo not dispatch other agents.\nping",
+                watchdogSeconds=180, **policy))
+            reply = {"task": plan["task"], "text": "pong"}
+            with self.assertRaises(ValueError):
+                self.host(peer).call("mesh_record", reply)
+            result = m.call("mesh_record", reply)
+            self.assertEqual(self.host(role).call("mesh_record", reply), result)
+            with self.assertRaises(ValueError):
+                m.call("mesh_record", dict(reply, text="different"))
+            rows = m.call("mesh_read", {"after": plan["task"]})
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["sender"], peer)
+            self.assertEqual(rows[0]["text"], "pong")
+        link.assert_not_called()
+        popen.assert_not_called()
+
+    def test_edit_scope(self):
+        for role, key, mode in [("gemini", "sandbox", "workspace-write"),
+                                ("codex", "mode", "accept-edits")]:
+            m = self.host(role, edit=True, budget=1)
+            files = {"paths": ["a.py"]}
+            args = dict(files, text="edit")
+            with self.assertRaises(ValueError):
+                m.call("mesh_prepare", args)
+            m.call("mesh_claim", files)
+            with self.assertRaises(ValueError):
+                self.host(role).call("mesh_prepare", args)
+            plan = m.call("mesh_prepare", args)
+            self.assertEqual(plan["arguments"][key], mode)
+            self.assertIn("a.py", plan["arguments"]["prompt"])
+            with self.assertRaises(ValueError):
+                m.call("mesh_prepare", args)
+            m.call("mesh_release", files)
+
+    def test_nested_host(self):
+        with patch.dict(os.environ, AGENT_BRIDGE_DEPTH="1"):
+            m = self.host()
+            for name in ("mesh_prepare", "mesh_record", "mesh_start"):
+                self.assertNotIn(name, m.tools)

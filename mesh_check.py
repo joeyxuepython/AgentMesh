@@ -12,9 +12,9 @@ from antigravity import Client, BridgeError
 
 
 @contextmanager
-def connect(root, role):
+def connect(root, role, *, standalone=False):
     with subprocess.Popen([sys.executable, str(Path(__file__).with_name("mesh.py").resolve()),
-                           "--root", str(root), "--role", role],
+                           "--root", str(root), "--role", role, *(["--standalone"] if standalone else [])],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True, encoding="utf8") as proc:
         try:
@@ -32,6 +32,12 @@ def connect(root, role):
 def check(root):
     with connect(root, "codex") as a, connect(root, "gemini") as b:
         token = secrets.token_hex(6)
+        for sender, reader, server in [(a, b, "agy-agents"), (b, a, "codex-bridge")]:
+            plan = sender.call("mesh_prepare", text=token)
+            assert plan["server"] == server and plan["dispatched"] is False
+            result = sender.call("mesh_record", task=plan["task"], text=token[::-1])
+            reply = reader.call("mesh_read", after=result["id"] - 1)[0]
+            assert reply["text"] == token[::-1]
         first = a.call("mesh_post", text=token)["id"]
         received = b.call("mesh_read", after=first-1)[0]
         assert received["text"] == token and received["sender"] == "codex"
@@ -70,7 +76,7 @@ def wait(peer):
 
 
 def live(root, role):
-    with connect(root, role) as peer:
+    with connect(root, role, standalone=True) as peer:
         token = secrets.token_hex(5)
         start = peer.call("mesh_start", text=f"Remember {token}. Reply only READY. No tools.")
         assert "READY" in wait(peer)["message"]

@@ -11,6 +11,7 @@ def main():
     cli.add_argument("--apply", action="store_true", help="Add/update the agentmesh entry on both hosts")
     cli.add_argument("--root", type=Path, default=Path.cwd())
     cli.add_argument("--edit", action="store_true", help="Enable explicitly reserved edit tasks")
+    cli.add_argument("--standalone", action="store_true", help="Launch private bridges on demand")
     args = cli.parse_args()
     root = args.root.resolve(strict=True)
     if not root.is_dir():
@@ -20,6 +21,8 @@ def main():
     for host, role in [("codex", "codex"), ("agy", "gemini")]:
         cmd = [host, "mcp", "add", "agentmesh", "--", sys.executable,
                str(script), "--root", str(root), "--role", role]
+        if args.standalone:
+            cmd.append("--standalone")
         if args.edit:
             cmd.append("--edit")
         print(shlex.join(cmd), flush=True)

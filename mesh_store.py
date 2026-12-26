@@ -357,6 +357,31 @@ class Store:
 
         return self._run_write(write)
 
+    def record_reply(self, role: str, peer: str, task: int, text: str) -> int:
+        """Correlate a host report atomically, including retries after a restart."""
+        task = _validate_int(task, "task", minimum=1)
+        text = _validate_text(text)
+        kind = f"host-reply-{task}"
+
+        def write(conn: sqlite3.Connection) -> int:
+            row = conn.execute(
+                "SELECT sender, recipient, kind FROM entries WHERE id=?", (task,)
+            ).fetchone()
+            if not row or tuple(row) != (role, peer, "prepared"):
+                raise ValueError("Unknown prepared task for this role")
+            previous = conn.execute("SELECT id, text FROM entries WHERE kind=?", (kind,)).fetchone()
+            if previous:
+                if previous[1] != text:
+                    raise ValueError("Task already has a different reply")
+                return previous[0]
+            cursor = conn.execute(
+                "INSERT INTO entries(sender, recipient, text, kind, created_at) VALUES(?,?,?,?,?)",
+                (peer, role, text, kind, _utc_now()),
+            )
+            return cursor.lastrowid
+
+        return self._run_write(write)
+
     def read(self, after: int = 0, limit: int = 100) -> list[dict[str, Any]]:
         """Read timeline entries with id > after in ascending ID order."""
         clean_after = _validate_int(after, "after", minimum=0)

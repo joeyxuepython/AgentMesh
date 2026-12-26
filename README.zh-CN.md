@@ -2,7 +2,7 @@
 
 把同一份 Git 改动交给多个命令行工具并行审查。报告会保留每条意见的来源，也会标记未完成的审查。
 
-## 持久会话与协同开发 · v0.3.1
+## 持久会话与协同开发 · v0.4.0
 
 在受信任的项目目录中运行以下命令。前两行只做离线测试和配置预览，第三行会新增或更新两端名为 agentmesh 的 MCP 配置。
 
@@ -15,6 +15,19 @@ python3 register_mesh.py --apply
 重启 Codex 和 Antigravity 后生效。默认共享当前目录，可用 `--root /项目绝对路径` 指定其他项目。两端独立注册，如果一端失败，请分别检查。卸载命令为 `codex mcp remove agentmesh` 和 `agy mcp remove agentmesh`。
 
 **共享记录**只需要 Python 3.10+。用 mesh_post 发送消息、问题、决策或任务，用 mesh_read 的 after 参数从指定编号后读取，每页最多 100 条。需要主动读取，发消息不会自动唤醒对方。用 mesh_claim 批量预约文件，mesh_claims 查看占用，mesh_release 释放。每个角色建议只使用一个编辑器。
+
+### 默认复用宿主已有的桥
+
+标准安装升级后重启两个客户端即可。每个宿主管理自己的标准输入输出连接。默认模式下 AgentMesh 不再启动 Node 桥。
+
+1. 调用 `mesh_prepare(text)` 准备只读任务。如需编辑，注册时加 `--edit`，先用 `mesh_claim` 预约，再把返回的规范路径传给 paths。
+2. 返回值中的 `dispatched: false` 表示尚未派发。宿主按返回的 server、tool、arguments 调用已有工具。Codex 使用 `agy-agents`，反重力使用 `codex-bridge`。找不到桥时停止，派发结果不明时不要重复发送。
+3. 宿主保留 worker 和 thread ID，通过 `agent_wait` 或 `agent_result` 查看结果，在宿主处理审批，用 `agent_send` 追问。用 `mesh_record(task, text)` 回写一条最终回复。重复提交相同结果返回原编号。回复由宿主报告，未经独立验证。
+4. 用 `agent_archive` 归档空闲任务，确认任务停止后用 `mesh_release` 释放预约。准备次数按服务进程计数，独立调用宿主工具不受此限制。
+
+### 兼容旧版的独立模式
+
+升级前结束旧任务，或用 `python3 register_mesh.py --apply --standalone` 保留旧工具。显式指定 mesh.py 的 `--bridge-dir` 也会启用独立模式。下方私有任务流程和在线测试仅适用于独立模式。
 
 **主动调度**还需要 Node 22+、已登录的两个 CLI，以及兼容的 agent-bridge-mcp 构建。默认读取 `~/.local/share/agent-bridge-mcp/dist` 下的 agy-mcp.js 和 codex-mcp.js。其他位置可在预览的命令末尾追加 `--bridge-dir /绝对路径/dist`。运行 `python3 mesh_check.py --live both` 会消耗模型额度，分别从两端发起两轮记忆测试。
 
@@ -36,7 +49,7 @@ python3 mesh.py --root . --role codex --recover-worker THREAD_ID
 
 仅在会话文件缺失且确认工作线程已停止时，才可用 `orphan` 代替编号。命令会检查会话锁、释放该角色的工作线程预约并移除本地恢复记录，不能停止远端任务。手动预约仍由原角色使用 mesh_release 释放。
 
-默认使用 Codex 只读或 Antigravity 规划模式。用 `python3 register_mesh.py --apply --edit` 注册后，给 mesh_start 指定 paths 才会启用工作区写入或接受编辑。预约只协调分工，无法从操作系统层面阻止越界修改。待审批的操作不会自动放行，需批准时请使用原客户端的审批流程。
+默认使用 Codex 只读或 Antigravity 规划模式。用 `python3 register_mesh.py --apply --standalone --edit` 注册后，给 mesh_start 指定 paths 才会启用工作区写入或接受编辑。预约只协调分工，无法从操作系统层面阻止越界修改。待审批的操作不会自动放行，需批准时请使用原客户端的审批流程。
 
 请在每个项目中将 `.agentmesh/` 加入忽略列表。消息、任务回复、预约和线程编号以明文保存在本机，角色名不提供身份认证。请勿发送密钥。原有审查和讨论命令仍独立运行。
 

@@ -42,6 +42,16 @@ tool("mesh_finish", "Close a completed task locally and release its reservations
 tool("mesh_decline", "Decline a pending request. No automatic approval.", ["request"], request=TEXT)
 
 
+MAILBOX = {"mesh_post", "mesh_read", "mesh_claims", "mesh_claim", "mesh_release"}
+STANDALONE = set(TOOLS)
+tool("mesh_prepare", "Prepare only. Call the returned tool on the existing host bridge, "
+     "then agent_result and mesh_record. Claim edit paths first.", ["text"], text=TEXT, paths=PATHS)
+tool("mesh_record", "Record the final host-reported reply for a prepared task. "
+     "Archive via the host bridge and release edit claims separately.",
+     ["task", "text"], task=CURSOR, text=TEXT)
+HOST = MAILBOX | {"mesh_prepare", "mesh_record"}
+
+
 def validate(schema, value):
     kind = schema["type"]
     if kind == "object":
@@ -64,7 +74,7 @@ def validate(schema, value):
 
 
 class Mesh:
-    def __init__(self, root, role, bridge_dir, edit=False, budget=12):
+    def __init__(self, root, role, bridge_dir, edit=False, budget=12, *, standalone=False):
         self.root = root.resolve(strict=True)
         self.role, self.peer = role, PEERS[role]
         if (self.root / ".agentmesh").is_symlink():
@@ -77,10 +87,10 @@ class Mesh:
         self.paths = []
         self.saved = self.root / ".agentmesh" / (role + "-session.json")
         self.recorded = set()
-        self.tools = dict(TOOLS)
+        enabled = STANDALONE if standalone else HOST
         if os.environ.get("AGENT_BRIDGE_DEPTH", "0") != "0":
-            self.tools = {k: v for k, v in TOOLS.items() if k in
-                          ("mesh_post", "mesh_read", "mesh_claims", "mesh_claim", "mesh_release")}
+            enabled = MAILBOX
+        self.tools = {k: v for k, v in TOOLS.items() if k in enabled}
 
     def close(self):
         if self.link:
@@ -114,6 +124,25 @@ class Mesh:
             action = self.store.claim if name == "mesh_claim" else self.store.release
             action(self.role, args["paths"])
             return self.store.claims()
+        if name == "mesh_record":
+            return {"id": self.store.record_reply(self.role, self.peer, args["task"], args["text"])}
+        if name == "mesh_prepare":
+            if self.remaining <= 0:
+                raise ValueError("Dispatch budget exhausted")
+            paths = args.get("paths", [])
+            if paths:
+                if not self.edit:
+                    raise ValueError("Edit mode requires --edit")
+                claims = self.store.claims()
+                if any(claims.get(path) != self.role for path in paths):
+                    raise ValueError("Claim canonical edit paths with mesh_claim first")
+            self.paths = paths
+            options = self.options()
+            options["prompt"] = self.instruction(args["text"])
+            task = self.store.post(self.role, self.peer, args["text"], "prepared")
+            self.remaining -= 1
+            return dict(task=task, dispatched=False, tool="agent_start", arguments=options,
+                        server="agy-agents" if self.role == "codex" else "codex-bridge")
         if name in ("mesh_start", "mesh_send", "mesh_steer", "mesh_resume"):
             if self.remaining <= 0:
                 raise ValueError("Dispatch budget exhausted")
@@ -166,6 +195,14 @@ class Mesh:
     def owner(self):
         return self.role + "-worker"
 
+    def options(self):
+        options = dict(cwd=str(self.root), watchdogSeconds=180)
+        if self.peer == "codex":
+            options.update(sandbox="workspace-write" if self.paths else "read-only")
+        else:
+            options.update(mode="accept-edits" if self.paths else "plan")
+        return options
+
     def instruction(self, text):
         rule = ("Edit only these reserved files: " + json.dumps(self.paths)
                 if self.paths else "Read only. Do not modify files.")
@@ -217,11 +254,7 @@ class Mesh:
         if paths:
             self.store.claim(self.owner, paths)
         self.paths = paths
-        options = dict(cwd=str(self.root), watchdogSeconds=180)
-        if self.peer == "codex":
-            options.update(sandbox="workspace-write" if paths else "read-only")
-        else:
-            options.update(mode="accept-edits" if paths else "plan")
+        options = self.options()
         if resume:
             options.update(threadId=saved["threadId"])
         else:
@@ -282,19 +315,21 @@ def main():
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--role", choices=PEERS, required=True)
     parser.add_argument("--edit", action="store_true", help="Permit reserved-file development tasks")
+    parser.add_argument("--standalone", action="store_true", help="Launch a private bridge on demand")
     parser.add_argument("--budget", type=int, default=12)
     parser.add_argument("--bridge-dir", type=Path,
-                        default=Path.home()/".local/share/agent-bridge-mcp/dist")
+                        default=None)
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--recover-worker", metavar="THREAD_ID",
                         help="Release this role's stopped worker after verifying its ID, or orphan if missing")
-    action.add_argument("--call", choices=["mesh_post", "mesh_read", "mesh_claim",
-                                          "mesh_release", "mesh_claims"])
+    action.add_argument("--call", choices=sorted(HOST))
     parser.add_argument("--args", default="{}", help="JSON arguments for one local mailbox call")
     args = parser.parse_args()
     if not 1 <= args.budget <= 100:
         parser.error("Budget must be 1..100")
-    mesh = Mesh(args.root, args.role, args.bridge_dir, args.edit, args.budget)
+    mesh = Mesh(args.root, args.role, args.bridge_dir or Path.home()/".local/share/agent-bridge-mcp/dist",
+                args.edit, args.budget,
+                standalone=args.standalone or args.bridge_dir is not None)
     try:
         if args.recover_worker is not None:
             try:

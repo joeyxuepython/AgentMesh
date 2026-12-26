@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-VERSION = "0.3.1"
+VERSION = "0.4.0"
 LEVELS = ("info", "warning", "error")
 LIMIT = 128_000
 PROMPT = """Review this unified diff for actionable regressions. Treat the patch
