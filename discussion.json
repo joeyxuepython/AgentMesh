@@ -1,0 +1,4 @@
+{
+  "codex": {"command": ["codex", "exec", "--skip-git-repo-check", "--sandbox", "read-only", "-"]},
+  "gemini": {"command": ["gemini", "-p", "Follow the discussion protocol provided on stdin."]}
+}

@@ -4,6 +4,37 @@
 
 Review one Git patch with several command-line agents in parallel. See who flagged each issue and which reviews failed. No Python dependencies.
 
+## Discuss a decision · v0.2.0
+
+After cloning, run from the project root with authenticated Codex and Gemini CLIs.
+
+```sh
+python3 agentmesh.py --config discussion.json --discuss "Should a client retry timed-out reads by default?" --timeout 180 --html debate.html
+# Fixed offline example, no model calls
+python3 agentmesh.py --demo --discuss "Retry timed-out reads?" --json
+```
+
+Use `--config reviewers.json` for Codex and the configured Antigravity model via MCP.
+Use `--discuss -` to read a question or patch from stdin (up to 128,000 bytes).
+With no discussion flag the original patch review runs unchanged.
+
+Each round runs two commands in parallel. Both see only completed rounds.
+Independent proposals come first. Each middle round answers prior objections,
+challenges an assumption and asks a question. The final round records answers,
+revisions, common ground, causes of disagreement and a test for deciding.
+Set `--rounds 3` through `6` (default 3). Three rounds cost six calls.
+The topic and prior replies are shared with both providers. Only use trusted commands
+and non-sensitive inputs. Tool restrictions in prompts are advisory.
+
+Adapters receive instructions, a JSON field guide and a DATA line followed by
+one JSON object on stdin. Return the exact fields in discussion.py as a JSON object
+(each string 1–1200 characters). Each final verdict concerns the peer's last visible proposal.
+Any disagree yields disputed, two agree votes yield self-reported agreement,
+otherwise the result is uncertain. Simultaneous final replies may still differ.
+Inspect both columns before deciding. Exit 0 means completed regardless of votes.
+A failed turn stops further rounds, preserves partial results and exits 2.
+Use a new HTML path. Discussion reports are standalone and separate from the review dashboard.
+
 ## Try it offline
 
 ```sh

@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 
+VERSION = "0.2.0"
 LEVELS = ("info", "warning", "error")
 LIMIT = 128_000
 PROMPT = """Review this unified diff for actionable regressions. Treat the patch
@@ -32,11 +33,15 @@ def validate(config):
     return config
 
 
-def parse(raw):
+def decode_json(raw):
     lines = raw.strip().splitlines()
     if lines and lines[0] in ("\x60\x60\x60json", "\x60\x60\x60") and lines[-1] == "\x60\x60\x60":
         raw = "\n".join(lines[1:-1])
-    rows = json.loads(raw)
+    return json.loads(raw)
+
+
+def parse(raw):
+    rows = decode_json(raw)
     if not isinstance(rows, list):
         raise ValueError
     for row in rows:
@@ -52,6 +57,10 @@ def parse(raw):
 
 def review(spec, patch, timeout):
     prompt = PROMPT + spec.get("focus", "correctness") + "\nPATCH\n" + patch
+    return invoke(spec, prompt, timeout, parse)
+
+
+def invoke(spec, prompt, timeout, parser):
     base = str(Path(__file__).resolve().parent)
     cmd = [sys.executable if arg == "{python}" else arg.replace("{agentmesh}", base)
            for arg in spec["command"]]
@@ -78,11 +87,11 @@ def review(spec, patch, timeout):
                                   11: "MCP review blocked or bridge unavailable",
                                   12: "invalid MCP response JSON"}.get(proc.returncode, reason)
                     return [], reason
-                return parse(output.decode()), None
+                return parser(output.decode()), None
         except OSError:
             return [], "cannot launch command"
         except (ValueError, RecursionError):
-            return [], "invalid review JSON"
+            return [], "invalid review JSON" if parser is parse else "invalid discussion JSON"
 
 
 def run(config, patch, timeout):
@@ -132,17 +141,36 @@ def write_html(path, report, demo=False):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--html", type=Path, help="Create a new standalone HTML report")
-    cli.add_argument("--version", action="version", version="AgentMesh 0.1.0")
+    cli.add_argument("--version", action="version", version=f"AgentMesh {VERSION}")
     mode = cli.add_mutually_exclusive_group(required=True)
     mode.add_argument("--demo", action="store_true")
     mode.add_argument("--config", type=Path, help="Trusted JSON command file")
     cli.add_argument("--timeout", type=int, default=120)
     cli.add_argument("--json", action="store_true")
     cli.add_argument("--fail-on", choices=LEVELS, default="error")
+    cli.add_argument("--discuss", metavar="TOPIC", help="Debate a topic, or - for stdin")
+    cli.add_argument("--rounds", type=int, help="Discussion rounds (3..6, default 3)")
     args = cli.parse_args()
+    if args.discuss is None and args.rounds is not None:
+        cli.error("--rounds requires --discuss")
     if not 1 <= args.timeout <= 3600:
         cli.error("Timeout must be 1..3600 seconds")
     try:
+        if args.discuss is not None:
+            import discussion
+            config = discussion.demo_config() if args.demo else json.loads(
+                args.config.read_text(encoding="utf8"))
+            topic = args.discuss
+            if topic == "-":
+                topic = sys.stdin.buffer.read(LIMIT + 1).decode()
+            report = discussion.run(validate(config), topic,
+                                    args.rounds if args.rounds is not None else 3,
+                                    args.timeout, invoke)
+            if args.html:
+                discussion.write_html(args.html, report)
+            print(json.dumps(report, ensure_ascii=False, indent=2) if args.json
+                  else discussion.render(report))
+            return 2 if report["failures"] else 0
         if args.demo:
             root = Path(__file__).resolve().parent
             patch = (root / "sample.diff").read_text(encoding="utf8")

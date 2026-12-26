@@ -4,7 +4,7 @@ import os
 import subprocess
 import sys
 
-from agentmesh import parse
+from agentmesh import VERSION, decode_json, parse
 
 
 class BridgeError(Exception):
@@ -59,7 +59,7 @@ class Client:
 
     def review(self, prompt):
         hello = self.request("initialize", dict(protocolVersion="2025-06-18",
-            capabilities={}, clientInfo=dict(name="AgentMesh", version="0.1.0")))
+            capabilities={}, clientInfo=dict(name="AgentMesh", version=VERSION)))
         if hello.get("protocolVersion") != "2025-06-18":
             raise BridgeError("Protocol version mismatch")
         self.send(dict(method="notifications/initialized"))
@@ -76,7 +76,8 @@ class Client:
             if state["done"]:
                 if state["status"] != "completed":
                     raise BridgeError("Incomplete review")
-                return parse(state["message"])
+                parser = decode_json if prompt.startswith("AgentMesh discussion\n") else parse
+                return parser(state["message"])
             self.call("agent_wait", agentIds=[target], timeoutSeconds=15)
 
 
