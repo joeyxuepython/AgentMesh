@@ -4,28 +4,31 @@
 
 Review one Git patch with several command-line agents in parallel. See who flagged each issue and which reviews failed. No Python dependencies.
 
-## Persistent collaboration · v0.4.0
+## Unified collaboration · v0.5.0
 
-Run `python3 mesh_check.py` to exercise two independent MCP servers, bidirectional messages, file conflicts and restart recovery. This check and the project mailbox need only Python 3.10+ on macOS or Linux.
+AgentMesh bundles the Antigravity ACP and Codex app-server adapters in one TypeScript core. Each host registers one Python stdio endpoint named `agentmesh`. Both endpoints use the same project SQLite journal. The first peer call starts a shared Node process for that user, checkout and project. The two worker pools start their respective CLIs on demand. Model workers still consume memory.
 
-### Connect both hosts
+### Install or upgrade
 
-From a trusted checkout, run `python3 register_mesh.py` to preview the commands. Run `python3 register_mesh.py --apply` to add or update the **agentmesh** entry in Codex and Antigravity, then restart both clients. The default project is the current directory. Pass `--root /absolute/project` to choose another. Both clients must use the same root. Each registration is independent, so check both if one fails. Remove with `codex mcp remove agentmesh` and `agy mcp remove agentmesh`.
+Use Python 3.10+, Node 22+ and authenticated Codex and Antigravity CLIs. From a trusted checkout:
 
-### Reuse the host bridges (default since v0.4.0)
+```sh
+(cd bridge && npm ci --ignore-scripts && npm run build && npm test)
+python3 -m unittest
+python3 mesh_check.py
+python3 register_mesh.py
+python3 register_mesh.py --apply
+```
 
-Restart both hosts after upgrading. No registration change is needed for standard installations. Each host owns its stdio connection. AgentMesh coordinates the handoff and never launches a private Node bridge in this mode.
+The release runtime archive includes the compiled core and needs no npm install. The mailbox and offline demo work with Python alone. Both registrations must use the same absolute project root (default current directory, override with `--root`). Add `--edit` at registration for reserved edits. Existing default registrations load the new code on restart. Verify both registrations after updating. To remove them, run `codex mcp remove agentmesh` and `agy mcp remove agentmesh`.
 
-1. Call `mesh_prepare(text)`. For edits, register with `--edit`, use `mesh_claim` first and pass the claimed canonical paths. Read-only is the default.
-2. The host must invoke the returned tool with the returned arguments on its existing server (Codex uses `agy-agents`, Antigravity uses `codex-bridge`). The preparation result has `dispatched: false`. Stop if the bridge is missing. Do not retry uncertain dispatches.
-3. Keep the worker and thread IDs in the host. Use its `agent_wait` or `agent_result`, handle approvals there and continue with `agent_send` if needed. Use `mesh_record(task, text)` for one final host-reported reply. Identical retries return the same journal ID. Reports are unverified.
-4. Archive the idle worker via `agent_archive`, then release manual claims via `mesh_release`. If interrupted, verify the worker stopped before releasing. The preparation budget is per server process and does not constrain direct host calls.
+Finish existing work before changing modes. After testing the unified entry, disable the old agy-agents server in Codex and the codex-bridge plugin in Antigravity if no other workflows depend on them. Restart both clients. Registration does not remove unrelated or legacy entries. The legacy flags `--host` (v0.4 prepare/record handoff) and `--standalone` (private external bridges) require the original installation. An explicit `mesh.py --bridge-dir` selects the latter.
 
-### Standalone compatibility
+### Verify the shared service
 
-Finish existing private sessions before upgrading or use `python3 register_mesh.py --apply --standalone` to retain the old tools. Passing an explicit `--bridge-dir` to mesh.py also selects standalone mode. The following private worker workflow and live smoke test apply only to standalone mode.
+Call `mesh_info` in both hosts within five seconds. A matching corePid and different backends indicate sharing. A probe can start the core. The endpoints use private named pipes under a per-user project directory in /tmp, advisory locks and request IDs. No TCP listener. The core exits after five seconds without connections, plus disconnect detection and backend shutdown time. Finish tasks to release connections. If a call is interrupted, verify the remote task before retrying. Use only trusted local accounts and projects. Same-user processes are within the trust boundary. The first launcher supplies the runtime environment.
 
-Live peer tasks additionally require Node 22+, both authenticated CLIs and the compatible agent-bridge-mcp build in `~/.local/share/agent-bridge-mcp/dist` (agy-mcp.js and codex-mcp.js). For another installation, append `--bridge-dir /absolute/dist` to the printed server commands. The server launches its own stdio bridge and reuses it during the host session. It does not attach to an existing chat. Run `python3 mesh_check.py --live both` for a quota-consuming two-turn recall check in each direction.
+Run `python3 mesh_check.py --live both` for two real same-thread recall tests using model quota. The core integrates the local MIT agent-bridge-mcp adapters, originally inspired by [codex-app-server-mcp](https://github.com/j-pollack/codex-app-server-mcp).
 
 ### Workflow
 
@@ -36,7 +39,7 @@ Live peer tasks additionally require Node 22+, both authenticated CLIs and the c
 
 **Recovering reservations after a crash.** Try `mesh_resume` and then `mesh_finish` first. If the worker has stopped and cannot be resumed, check the thread ID in `.agentmesh/codex-session.json`. Run `python3 mesh.py --root . --role codex --recover-worker THREAD_ID` with that exact ID. For Gemini use the gemini role and its corresponding file. Use `orphan` instead of the ID only if the session file is missing and you verified the worker stopped. This local command checks the session lock, removes that role's worker reservations and forgets its local resume pointer. It cannot stop remote work. Manual reservations persist until the owning role calls `mesh_release`.
 
-The default requests Codex read-only or Antigravity plan mode. To enable development, register with `--apply --standalone --edit` and supply paths to `mesh_start`. This requests Codex workspace-write or Antigravity accept-edits. File lists are instructions, not an OS sandbox. Review changes before merging. Pending approvals can be inspected and declined with `mesh_decline` using request. The server never grants a pending permission. Use the original host workflow for actions requiring approval.
+The default requests Codex read-only or Antigravity plan mode. To enable development, register with `--apply --edit` and supply paths to `mesh_start`. This requests Codex workspace-write or Antigravity accept-edits. File lists are instructions, not an OS sandbox. Review changes before merging. Pending approvals can be inspected and declined with `mesh_decline` using request. The server never grants a pending permission. Use the original host workflow for actions requiring approval.
 
 Keep `.agentmesh/` private and excluded from version control in every project. It contains plaintext messages, task replies, reservations and thread IDs. Roles are local labels, not authentication. Use trusted projects, scripts and bridge installations only. Keep secrets out of prompts. Existing review and discussion commands continue to use their separate short-lived adapters.
 
@@ -96,13 +99,7 @@ each time. Keep reports private if they contain sensitive information.
 
 ## Review staged changes
 
-The bundled configuration pairs Codex CLI with Antigravity via an existing
-**agy-agents** stdio MCP server registered in Codex. This project does not install the
-bridge. Authenticate both CLIs and check `codex mcp get agy-agents` locally.
-The adapter uses the server command and arguments from the enabled entry, with
-inherited environment and a temporary directory. Custom server env and cwd settings
-are unsupported. Only use a bridge you trust. The adapter starts its own stdio session
-and does not reuse a running chat or approve tool requests.
+The bundled review configuration uses Codex CLI and the integrated Antigravity adapter. Authenticate both CLIs and build the core first. Reviews run in isolated temporary directories and do not attach to existing chats.
 
 ```sh
 # Synthetic discount regression. Uses live model quota.
@@ -114,7 +111,7 @@ git -C /path/to/repo diff --cached --no-ext-diff --no-textconv | python3 agentme
 If you do not have the bridge, copy reviewers.json to reviewers.local.json and
 remove the antigravity entry or replace it with a compatible command. The placeholders
 `{python}` and `{agentmesh}` resolve to the current interpreter and project directory.
-The bridge requires agent_start, agent_result and agent_wait. A blocked worker, pending
+A blocked worker, pending
 approval or malformed response makes the review incomplete. No raw stderr is published.
 
 Each command runs in a separate temporary directory with your environment. Use absolute paths for local scripts. Commands can access files, credentials and networks with your permissions. Only run trusted configurations. Inspect patches for secrets before sending them to providers. Reviews may incur charges. Treat model output as untrusted and verify suggestions manually. Never run a contributor's config with CI secrets.

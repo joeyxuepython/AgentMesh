@@ -1,4 +1,4 @@
-"""Minimal stdio MCP client for an existing agy-agents installation."""
+"""Bundled Antigravity reviewer and stdio client for compatibility tests."""
 import json
 import os
 import subprocess
@@ -66,22 +66,28 @@ class Client:
 
     def review(self, prompt):
         self.initialize()
-        worker = self.call("agent_start", prompt=prompt, cwd=os.getcwd(),
-                           mode="plan", label="AgentMesh review")
-        target = worker["agentId"]
-        while True:
-            workers = self.call("agent_result", agentIds=[target])["workers"]
-            if len(workers) != 1 or workers[0]["agentId"] != target:
-                raise BridgeError("Unexpected worker")
-            state = workers[0]
-            if state.get("pendingRequests") or state.get("error"):
-                raise BridgeError("Review blocked")
-            if state["done"]:
-                if state["status"] != "completed":
-                    raise BridgeError("Incomplete review")
-                parser = decode_json if prompt.startswith("AgentMesh discussion\n") else parse
-                return parser(state["message"])
-            self.call("agent_wait", agentIds=[target], timeoutSeconds=15)
+        return review_worker(self, prompt, archive=False)
+
+
+def review_worker(self, prompt, *, archive=True):
+    worker = self.call("agent_start", prompt=prompt, cwd=os.getcwd(),
+                       mode="plan", label="AgentMesh review")
+    target = worker["agentId"]
+    while True:
+        workers = self.call("agent_result", agentIds=[target])["workers"]
+        if len(workers) != 1 or workers[0]["agentId"] != target:
+            raise BridgeError("Unexpected worker")
+        state = workers[0]
+        if state.get("pendingRequests") or state.get("error"):
+            raise BridgeError("Review blocked")
+        if state["done"]:
+            if state["status"] != "completed":
+                raise BridgeError("Incomplete review")
+            if archive:
+                self.call("agent_archive", agentId=target)
+            parser = decode_json if prompt.startswith("AgentMesh discussion\n") else parse
+            return parser(state["message"])
+        self.call("agent_wait", agentIds=[target], timeoutSeconds=15)
 
 
 def run(command, prompt):
@@ -97,13 +103,19 @@ def run(command, prompt):
                 proc.kill()
 
 
+def bundled_review(prompt):
+    from pathlib import Path
+    from shared_core import SharedLink
+    link = SharedLink(Path.cwd(), "codex")
+    try:
+        return review_worker(link, prompt)
+    finally:
+        link.close()
+
+
 if __name__ == "__main__":
     try:
-        command = bridge_command()
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, BridgeError):
-        sys.exit(10)
-    try:
-        print(json.dumps(run(command, sys.stdin.read())))
+        print(json.dumps(bundled_review(sys.stdin.read())))
     except (OSError, BridgeError, KeyError, IndexError, TypeError):
         sys.exit(11)
     except ValueError:

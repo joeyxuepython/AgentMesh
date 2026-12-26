@@ -12,9 +12,10 @@ from antigravity import Client, BridgeError
 
 
 @contextmanager
-def connect(root, role, *, standalone=False):
+def connect(root, role, *, host=False, edit=False):
     with subprocess.Popen([sys.executable, str(Path(__file__).with_name("mesh.py").resolve()),
-                           "--root", str(root), "--role", role, *(["--standalone"] if standalone else [])],
+                           "--root", str(root), "--role", role, *(["--host"] if host else []),
+                           *(["--edit"] if edit else [])],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True, encoding="utf8") as proc:
         try:
@@ -30,7 +31,7 @@ def connect(root, role, *, standalone=False):
 
 
 def check(root):
-    with connect(root, "codex") as a, connect(root, "gemini") as b:
+    with connect(root, "codex", host=True) as a, connect(root, "gemini", host=True) as b:
         token = secrets.token_hex(6)
         for sender, reader, server in [(a, b, "agy-agents"), (b, a, "codex-bridge")]:
             plan = sender.call("mesh_prepare", text=token)
@@ -76,7 +77,7 @@ def wait(peer):
 
 
 def live(root, role):
-    with connect(root, role, standalone=True) as peer:
+    with connect(root, role) as peer:
         token = secrets.token_hex(5)
         start = peer.call("mesh_start", text=f"Remember {token}. Reply only READY. No tools.")
         assert "READY" in wait(peer)["message"]

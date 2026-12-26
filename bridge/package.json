@@ -1,0 +1,21 @@
+{
+  "name": "agentmesh-core",
+  "version": "0.5.0",
+  "description": "Lightweight bidirectional MCP bridge between Antigravity (agy acp) and OpenAI Codex (codex app-server)",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0"
+  }
+}

@@ -2,34 +2,33 @@
 
 把同一份 Git 改动交给多个命令行工具并行审查。报告会保留每条意见的来源，也会标记未完成的审查。
 
-## 持久会话与协同开发 · v0.4.0
+## 统一通信与协同开发 · v0.5.0
 
-在受信任的项目目录中运行以下命令。前两行只做离线测试和配置预览，第三行会新增或更新两端名为 agentmesh 的 MCP 配置。
+两个通信桥已合并进 AgentMesh。Codex 和反重力各自只需注册一个名为 `agentmesh` 的 Python 入口。相同用户、代码安装目录和项目目录共享一个 Node 后台，按需启动反重力 ACP 与 Codex app-server。两个入口共用 SQLite 账本，模型工作进程仍分别占用内存。
+
+### 安装和升级
+
+使用 Python 3.10+、Node 22+，并登录两款 CLI。在可信的项目目录运行下列命令。发布页的 runtime 压缩包已编译，可跳过第一行。纯消息和离线演示只需要 Python。
 
 ```sh
+(cd bridge && npm ci --ignore-scripts && npm run build && npm test)
+python3 -m unittest
 python3 mesh_check.py
 python3 register_mesh.py
 python3 register_mesh.py --apply
 ```
 
-重启 Codex 和 Antigravity 后生效。默认共享当前目录，可用 `--root /项目绝对路径` 指定其他项目。两端独立注册，如果一端失败，请分别检查。卸载命令为 `codex mcp remove agentmesh` 和 `agy mcp remove agentmesh`。
+最后一行分别更新两个宿主的配置。两端须指向同一项目，默认当前目录，也可传 `--root /项目绝对路径`。原来使用标准注册的用户只需完成旧任务、更新代码和重启客户端。需要卸载时分别使用 `codex mcp remove agentmesh` 和 `agy mcp remove agentmesh`。
+
+确认新版正常且其他工作流不再依赖旧入口后，在 Codex 中停用 agy-agents，在反重力中停用 codex-bridge 插件，再重启两端。安装程序不会自动删除旧配置。保留旧安装时，注册参数 `--host` 可恢复 v0.4 的手动转交模式，`--standalone` 使用独立外部桥。给 mesh.py 指定 `--bridge-dir` 也会启用独立模式。
+
+### 验证与使用
+
+两端在 5 秒内分别调用 `mesh_info`。corePid 相同且 backend 不同即表示复用。检查操作也会按需启动后台。用 `python3 mesh_check.py --live both` 实测两个方向的多轮对话，会消耗模型额度。
+
+后台使用 /tmp 下的私有命名管道、进程锁与请求编号，不监听网络端口。最后一个连接关闭后等待 5 秒回收，异常断线检测和后端退出还需要少许时间。首次启动者提供运行环境。同一系统用户下的进程属于同一个信任范围。任务中断时先核实远端状态再重试。内置适配器来自本地 MIT 项目 agent-bridge-mcp，原设计参考了 [codex-app-server-mcp](https://github.com/j-pollack/codex-app-server-mcp)。
 
 **共享记录**只需要 Python 3.10+。用 mesh_post 发送消息、问题、决策或任务，用 mesh_read 的 after 参数从指定编号后读取，每页最多 100 条。需要主动读取，发消息不会自动唤醒对方。用 mesh_claim 批量预约文件，mesh_claims 查看占用，mesh_release 释放。每个角色建议只使用一个编辑器。
-
-### 默认复用宿主已有的桥
-
-标准安装升级后重启两个客户端即可。每个宿主管理自己的标准输入输出连接。默认模式下 AgentMesh 不再启动 Node 桥。
-
-1. 调用 `mesh_prepare(text)` 准备只读任务。如需编辑，注册时加 `--edit`，先用 `mesh_claim` 预约，再把返回的规范路径传给 paths。
-2. 返回值中的 `dispatched: false` 表示尚未派发。宿主按返回的 server、tool、arguments 调用已有工具。Codex 使用 `agy-agents`，反重力使用 `codex-bridge`。找不到桥时停止，派发结果不明时不要重复发送。
-3. 宿主保留 worker 和 thread ID，通过 `agent_wait` 或 `agent_result` 查看结果，在宿主处理审批，用 `agent_send` 追问。用 `mesh_record(task, text)` 回写一条最终回复。重复提交相同结果返回原编号。回复由宿主报告，未经独立验证。
-4. 用 `agent_archive` 归档空闲任务，确认任务停止后用 `mesh_release` 释放预约。准备次数按服务进程计数，独立调用宿主工具不受此限制。
-
-### 兼容旧版的独立模式
-
-升级前结束旧任务，或用 `python3 register_mesh.py --apply --standalone` 保留旧工具。显式指定 mesh.py 的 `--bridge-dir` 也会启用独立模式。下方私有任务流程和在线测试仅适用于独立模式。
-
-**主动调度**还需要 Node 22+、已登录的两个 CLI，以及兼容的 agent-bridge-mcp 构建。默认读取 `~/.local/share/agent-bridge-mcp/dist` 下的 agy-mcp.js 和 codex-mcp.js。其他位置可在预览的命令末尾追加 `--bridge-dir /绝对路径/dist`。运行 `python3 mesh_check.py --live both` 会消耗模型额度，分别从两端发起两轮记忆测试。
 
 | 操作 | 工具 |
 |---|---|
@@ -39,7 +38,7 @@ python3 register_mesh.py --apply
 | 请求恢复已有线程、归档并释放文件 | mesh_resume、mesh_finish |
 | 拒绝待处理的权限请求 | mesh_decline |
 
-服务会在当前 MCP 进程内复用桥接连接，每个项目的每个角色最多同时控制一个对端线程。发送或纠偏前会自动记录上一轮已完成的回复，无需先查询状态。若要保留完整记录，请等每轮完成再追加消息，进行中的回复可能被底层服务中断或覆盖。线程恢复依赖底层服务保留记录。Antigravity 纠偏会取消当前轮再发送。默认每个服务进程最多调度 12 次，工作线程连续 180 秒未被读取会触发看门狗，禁止嵌套派发。
+每个项目的每个角色最多同时控制一个对端线程。发送或纠偏前会自动记录上一轮已完成的回复，无需先查询状态。若要保留完整记录，请等每轮完成再追加消息，进行中的回复可能被底层服务中断或覆盖。线程恢复依赖底层服务保留记录。Antigravity 纠偏会取消当前轮再发送。默认每个服务进程最多调度 12 次，工作线程连续 180 秒未被读取会触发看门狗，禁止嵌套派发。
 
 **异常退出后的预约恢复**。优先尝试 mesh_resume，再用 mesh_finish 正常结束。若已确认工作线程停止且无法恢复，从 `.agentmesh/codex-session.json` 读取 threadId，将下面的 THREAD_ID 换成完整编号。Gemini 端使用 gemini 角色和对应的会话文件。
 
@@ -49,7 +48,7 @@ python3 mesh.py --root . --role codex --recover-worker THREAD_ID
 
 仅在会话文件缺失且确认工作线程已停止时，才可用 `orphan` 代替编号。命令会检查会话锁、释放该角色的工作线程预约并移除本地恢复记录，不能停止远端任务。手动预约仍由原角色使用 mesh_release 释放。
 
-默认使用 Codex 只读或 Antigravity 规划模式。用 `python3 register_mesh.py --apply --standalone --edit` 注册后，给 mesh_start 指定 paths 才会启用工作区写入或接受编辑。预约只协调分工，无法从操作系统层面阻止越界修改。待审批的操作不会自动放行，需批准时请使用原客户端的审批流程。
+默认使用 Codex 只读或 Antigravity 规划模式。用 `python3 register_mesh.py --apply --edit` 注册后，给 mesh_start 指定 paths 才会启用工作区写入或接受编辑。预约只协调分工，无法从操作系统层面阻止越界修改。待审批的操作不会自动放行，需批准时请使用原客户端的审批流程。
 
 请在每个项目中将 `.agentmesh/` 加入忽略列表。消息、任务回复、预约和线程编号以明文保存在本机，角色名不提供身份认证。请勿发送密钥。原有审查和讨论命令仍独立运行。
 
@@ -89,7 +88,7 @@ python3 agentmesh.py --demo
 
 ## 真实模型联调
 
-默认配置使用 Codex CLI 和已注册在 Codex 中的 agy-agents MCP 服务。项目不附带该服务。请确认两款 CLI 均已登录，并通过 `codex mcp get agy-agents` 检查可信的 stdio 配置。适配器会单独启动服务，继承环境并使用临时目录，不支持自定义服务环境变量和工作目录。需要允许 agent_start、agent_result 和 agent_wait。遇到审批请求时会报告未完成，不会自动批准。
+默认配置使用 Codex CLI 和内置反重力适配器。请先编译后台并登录两款 CLI。审查在独立临时目录运行，不会自动批准权限请求。
 
 ```sh
 # 使用虚构的折扣计算样例，会消耗模型额度
@@ -98,7 +97,7 @@ python3 live_check.py
 git -C /path/to/repo diff --cached --no-ext-diff --no-textconv | python3 agentmesh.py --config reviewers.json --timeout 180 --html review.html --json
 ```
 
-没有安装 agy-agents 时，可以把 reviewers.json 复制为 reviewers.local.json，移除 antigravity 项或换成兼容命令，运行时指定新配置。占位符 `{python}` 和 `{agentmesh}` 分别代表当前 Python 解释器与项目目录。
+不需要反重力审查时，可以把 reviewers.json 复制为 reviewers.local.json，移除 antigravity 项或换成兼容命令，运行时指定新配置。占位符 `{python}` 和 `{agentmesh}` 分别代表当前 Python 解释器与项目目录。
 
 配置可包含 1 至 12 个审查器，最多同时运行 4 个。每个命令在独立临时目录中运行，继承当前环境和用户权限。脚本请使用绝对路径。仅使用可信配置，避免把密钥和私有代码发给外部服务。模型调用可能产生费用。请人工核实报告中的位置和建议。
 

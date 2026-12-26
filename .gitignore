@@ -9,3 +9,6 @@ reviewers.local.json
 /review.html
 /debate.html
 /.agentmesh/
+
+/bridge/node_modules/
+/bridge/dist/

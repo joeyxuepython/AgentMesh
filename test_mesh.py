@@ -47,7 +47,7 @@ class MeshTests(unittest.TestCase):
         m = self.mesh()
         def request(method, **params):
             return handle(m, dict(id=1, jsonrpc="2.0", method=method, params=params))
-        self.assertEqual(request("initialize")["result"]["serverInfo"]["version"], "0.4.0")
+        self.assertEqual(request("initialize")["result"]["serverInfo"]["version"], "0.5.0")
         self.assertIn("mesh_post", [t["name"] for t in request("tools/list")["result"]["tools"]])
         self.assertEqual(request("bad")["error"]["code"], -32601)
         for name, args in [("mesh_read", {"after": True}), ("mesh_post", {"text": " "}),
@@ -244,7 +244,7 @@ class HostTests(unittest.TestCase):
         self.addCleanup(env.stop)
 
     def host(self, role="codex", **kwargs):
-        m = Mesh(self.root, role, self.root, **kwargs)
+        m = Mesh(self.root, role, self.root, host=True, **kwargs)
         self.addCleanup(m.close)
         return m
 

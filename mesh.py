@@ -11,6 +11,7 @@ import tempfile
 from agentmesh import VERSION
 from mesh_link import BridgeError, Link
 from mesh_store import Store
+from shared_core import SharedLink
 
 PEERS = {"codex": "gemini", "gemini": "codex"}
 TEXT = dict(type="string", minLength=1, maxLength=32000)
@@ -44,6 +45,8 @@ tool("mesh_decline", "Decline a pending request. No automatic approval.", ["requ
 
 MAILBOX = {"mesh_post", "mesh_read", "mesh_claims", "mesh_claim", "mesh_release"}
 STANDALONE = set(TOOLS)
+tool("mesh_info", "Check the shared project core PID, memory and peer health.")
+UNIFIED = set(TOOLS)
 tool("mesh_prepare", "Prepare only. Call the returned tool on the existing host bridge, "
      "then agent_result and mesh_record. Claim edit paths first.", ["text"], text=TEXT, paths=PATHS)
 tool("mesh_record", "Record the final host-reported reply for a prepared task. "
@@ -74,7 +77,7 @@ def validate(schema, value):
 
 
 class Mesh:
-    def __init__(self, root, role, bridge_dir, edit=False, budget=12, *, standalone=False):
+    def __init__(self, root, role, bridge_dir, edit=False, budget=12, *, standalone=False, host=False):
         self.root = root.resolve(strict=True)
         self.role, self.peer = role, PEERS[role]
         if (self.root / ".agentmesh").is_symlink():
@@ -87,7 +90,8 @@ class Mesh:
         self.paths = []
         self.saved = self.root / ".agentmesh" / (role + "-session.json")
         self.recorded = set()
-        enabled = STANDALONE if standalone else HOST
+        self.unified = not (standalone or host)
+        enabled = UNIFIED if self.unified else (STANDALONE if standalone else HOST)
         if os.environ.get("AGENT_BRIDGE_DEPTH", "0") != "0":
             enabled = MAILBOX
         self.tools = {k: v for k, v in TOOLS.items() if k in enabled}
@@ -103,6 +107,9 @@ class Mesh:
         try:
             return self._dispatch(name, args)
         finally:
+            if self.unified and self.link and not self.worker:
+                self.link.close()
+                self.link = None
             if self.link and getattr(self.link, "closed", False):
                 self.link = self.worker = None
             if not self.worker and self.lock:
@@ -124,6 +131,14 @@ class Mesh:
             action = self.store.claim if name == "mesh_claim" else self.store.release
             action(self.role, args["paths"])
             return self.store.claims()
+        if name == "mesh_info":
+            if self.link:
+                return self.link.call("server_info")
+            probe = SharedLink(self.root, self.role)
+            try:
+                return probe.call("server_info")
+            finally:
+                probe.close()
         if name == "mesh_record":
             return {"id": self.store.record_reply(self.role, self.peer, args["task"], args["text"])}
         if name == "mesh_prepare":
@@ -250,7 +265,7 @@ class Mesh:
         if not resume and self.owner in self.store.claims().values():
             raise ValueError("Abandoned worker claims. Check worker before --recover-worker orphan")
         if not self.link:
-            self.link = Link(self.root, self.script)
+            self.link = SharedLink(self.root, self.role) if self.unified else Link(self.root, self.script)
         if paths:
             self.store.claim(self.owner, paths)
         self.paths = paths
@@ -315,6 +330,7 @@ def main():
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--role", choices=PEERS, required=True)
     parser.add_argument("--edit", action="store_true", help="Permit reserved-file development tasks")
+    parser.add_argument("--host", action="store_true", help="Legacy v0.4 external handoff")
     parser.add_argument("--standalone", action="store_true", help="Launch a private bridge on demand")
     parser.add_argument("--budget", type=int, default=12)
     parser.add_argument("--bridge-dir", type=Path,
@@ -327,9 +343,12 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.budget <= 100:
         parser.error("Budget must be 1..100")
+    if args.host and (args.standalone or args.bridge_dir):
+        parser.error("Choose one bridge mode")
     mesh = Mesh(args.root, args.role, args.bridge_dir or Path.home()/".local/share/agent-bridge-mcp/dist",
                 args.edit, args.budget,
-                standalone=args.standalone or args.bridge_dir is not None)
+                standalone=args.standalone or args.bridge_dir is not None,
+                host=args.host or bool(args.call))
     try:
         if args.recover_worker is not None:
             try:
